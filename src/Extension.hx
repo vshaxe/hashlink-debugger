@@ -81,16 +81,6 @@ class Extension {
 		var defaultPort = config.get("defaultPort", 6112);
 		var connectionTimeout = config.get("connectionTimeout", 10);
 
-		/*
-		// Can be used to communicate with one built-in adapter during execution. Build with -lib format -lib hscript.
-		if( HLAdapter.inst == null ) {
-			HLAdapter.DEBUG = isVerbose;
-			HLAdapter.DEFAULT_PORT = defaultPort;
-			var adapter = new HLAdapter();
-			return new vscode.DebugAdapterInlineImplementation(cast adapter);
-		}
-		*/
-
 		if( executable == null )
 			Vscode.window.showErrorMessage("No executable specified. Please check your configuration.");
 		if( isVerbose )
