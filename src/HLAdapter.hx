@@ -1297,13 +1297,15 @@ class HLAdapter extends DebugSession {
 					var port : Int;
 					if( param != null && (port = Std.parseInt(param)) != 0 )
 						HLAdapter.DEFAULT_PORT = port;
-					paramError("--defaultPort requires int value (port number)");
+					else
+						paramError("--defaultPort requires int value (port number)");
 				case "--connectionTimeout":
 					param = args.shift();
 					var timeout : Float;
 					if( param != null && (timeout = Std.parseFloat(param)) != 0 )
 						HLAdapter.CONNECTION_TIMEOUT = timeout;
-					paramError("--connectionTimeout requires float value (seconds)");
+					else
+						paramError("--connectionTimeout requires float value (seconds)");
 				default:
 					paramError("Unsupported parameter " + param);
 			}
