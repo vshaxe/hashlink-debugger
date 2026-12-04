@@ -22,6 +22,10 @@ cap:
 
 ## Code style
 
+**Readability is a cost.** Weigh the reading complexity a change adds against its gain, and when the
+gain is small or uncertain, prefer the simpler version, in code and in reviews. Fixing a wrong result
+is never a small gain; a guard that hides one instead is a loss.
+
 **Never let a tool change a file's line endings.** Files mix CRLF and LF, per file, here and in the
 HashLink and Haxe sources, and `sed -i` under MSYS rewrites CRLF as LF. Use the editing tools; after
 a batch edit, a file whose `git diff --stat` insertions plus deletions equal its length was rewritten.
