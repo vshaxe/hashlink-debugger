@@ -68,7 +68,7 @@ that decodes it, then in the VM sources.
 - **A break raised from C takes the innermost frame and its registers from the break context.** Code:
   `Debugger.readBreakContext`, `Eval.readNatReg`. Why: only Win64 captures one; elsewhere
   `Eval.nativeBreak` must report `<overwritten>`, not what C left. Tests: `TestThrowRegs` (Windows),
-  `TestNullAccessRegs`.
+  `v2/TestNullAccessRegs`.
 - **Treat a trampoline frame (native tagged `HL_CALLB`) as a normal frame with
   `Eval.TRAMPOLINE_FIDX`, its layout matching the VM's persist registers.** Code:
   `JitInfo.makeTrampoline`. Test: `v2/TestNativeCallback`.

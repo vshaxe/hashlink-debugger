@@ -71,6 +71,7 @@ jobs:
       fail-fast: false
       matrix:
         runtime: [hl, node]
+        hl: [master, '1.16']
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -106,7 +107,15 @@ jobs:
         npm install --ignore-scripts
         haxe node_debug.hxml
         cd ..
-    - name: Install hl
+    - name: Install hl 1.16
+      if: matrix.hl == '1.16'
+      run: |
+        mkdir hashlink
+        curl -fsSL --retry 3 https://github.com/HaxeFoundation/hashlink/releases/download/1.16/hashlink-1.16.0-linux-amd64.tar.gz | tar -xz -C hashlink --strip-components=1
+        echo "$PWD/hashlink" >> $GITHUB_PATH
+        hashlink/hl --version
+    - name: Install hl master
+      if: matrix.hl == 'master'
       run: |
         git clone https://github.com/HaxeFoundation/hashlink.git hashlink
         sudo apt-get update
@@ -120,5 +129,5 @@ jobs:
       run: |
         cd tests
         haxe RunCi.hxml
-        hl RunCi.hl ${{ matrix.runtime == 'node' && '--node' || '' }}
+        hl RunCi.hl ${{ matrix.hl == '1.16' && '--hl-ver 1.16.0' || '' }} ${{ matrix.runtime == 'node' && '--node' || '' }}
         cd ..
