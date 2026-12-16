@@ -597,15 +597,18 @@ class Eval {
 		var asmSize = asmOut.length;
 		if( Debugger.DEBUG )
 			trace("ASM Eval code ["+asmSize+"] = "+asmOut.toHex());
+		// the call might run the code after eip, use the entry point which has already run
+		var main = jit.modules[0].module;
+		var callPos = jit.getFunctionPos(main.getFunctionIndex(main.code.entryPoint));
 		var prevAsm = new Buffer(asmSize);
-		if( !api.read(eip, prevAsm, asmSize) )
+		if( !api.read(callPos, prevAsm, asmSize) )
 			throw "assert";
 		var buffer = new Buffer(asmSize);
 		for( i in 0...asmSize )
 			buffer.setUI8(i, asmOut.get(i));
-		if( !api.write(eip, buffer, asmSize) )
+		if( !api.write(callPos, buffer, asmSize) )
 			throw "assert";
-		api.flush(eip, asmSize);
+		api.flush(callPos, asmSize);
 		var isSingleStep = (api.readRegister(currentThread, EFlags).toInt() & 256) == 256;
 		if( isSingleStep )
 			setSingleStep(currentThread, false);
@@ -614,15 +617,16 @@ class Eval {
 		stackValue = stackValue.offset(-0xFF);
 		stackValue = stackValue.offset((-stackValue.toInt() & 0xFF));
 		api.writeRegister(currentThread, Esp, stackValue);
+		api.writeRegister(currentThread, Eip, callPos);
 		// run
 		resumeDebug();
 		if( isSingleStep )
 			setSingleStep(currentThread, true);
 		// restore
-		api.write(eip, prevAsm, asmSize);
-		api.flush(eip, asmSize);
+		api.write(callPos, prevAsm, asmSize);
+		api.flush(callPos, asmSize);
 		var ptr = api.readRegister(currentThread, eax);
-		var nip = api.readRegister(currentThread, Eip).sub(eip);
+		var nip = api.readRegister(currentThread, Eip).sub(callPos);
 		api.writeRegister(currentThread, eax, prevEax);
 		api.writeRegister(currentThread, Eip, eip);
 		api.writeRegister(currentThread, Esp, prevEsp);
