@@ -57,9 +57,9 @@ that decodes it, then in the VM sources.
 ### Stack walking
 
 - **Scan, don't unwind: a candidate frame must pass `isCallerOf` and have an ebp strictly above the
-  frame below it, except the synthetic prolog frame.** Code: `Debugger.makeStack`. Why: `isCallerOf`
-  cannot judge closure, method or `this` calls, so debris left by an exception passes as a caller.
-  Test: `TestStaleFrames`.
+  frame below it, except the synthetic prolog frame, and a trampoline and the HL frame that called
+  it.** Code: `Debugger.makeStack`. Why: `isCallerOf` cannot judge closure, method or `this` calls, so
+  debris left by an exception passes as a caller. Test: `TestStaleFrames`.
 - **Rely on the VM erasing the return address of every returned HL call, under `--debug` without
   `--debug-opt`.** Code: `Debugger.makeStack`. Why: otherwise finished calls show up as frames, and
   callers resolve to the next line. Test: `TestCallerLine`.
@@ -114,7 +114,7 @@ that decodes it, then in the VM sources.
 ### Exception value
 
 - **Show `hl.Bytes` as bytes, not as a string, except a Dynamic holding it.** Why: the VM throws its
-  native errors as one. Test: `TestExceptionValue`.
+  native errors as one. Tests: `TestBytes`, `TestExceptionValue` (Dynamic).
 
 ## HL V1 / V2 compatibility
 
@@ -123,12 +123,13 @@ slot; V2 describes register placement in a per-function `vars` blob.
 
 - **Guard every use of the `vars` blob.** Code: `jit.getFunctionVars`. Why: it is `null` on V1, where
   `Eval.readRegAddress` returns an `AAddr` directly.
-- **Decode the blob only in `Eval.getVarRecords`; elsewhere work off `Eval.VarRecord` and resolve by
-  `rec.id == loc.vid`.** Why: a format change then stays a one-line fix.
+- **Decode the blob only in `Eval.getVarRecords` (variables) and `Eval.getSavedRegs` (saved registers,
+  negative id); elsewhere work off `Eval.VarRecord` and resolve by `rec.id == loc.vid`.** Why: a format
+  change then stays in two functions.
 - **Among the records covering the position, keep those whose start block dominates it, and take the
   one starting last.** Code: `Eval.readRegAddress`, `CodeGraph.dominates`, `Eval.getRecordBlock`. Why:
   records of branches that never ran, and merged records widened to the scope end, name registers
-  this path never wrote. Tests: `TestBranchAssignMerge` (v6 run only), `TestMergedScopeEnd`.
+  this path never wrote. Tests: `TestBranchAssignMerge` (v7 run only), `TestMergedScopeEnd`.
 - **When predecessors disagree, keep the lowest `vid`.** Code: `CodeGraph.lookupLocal`. Why: the VM
   names a merged value after its first assign.
 - **Fix a variable reading `undef` after a join, or a stale value that fixes itself after one step,
@@ -138,7 +139,7 @@ slot; V2 describes register placement in a per-function `vars` blob.
   definition dominates.** Code: `CodeGraph.lookupLocal`. Why: without the drop a variable outlives its
   scope; without the escape a shadowed name is lost where a `break` meets the loop exit. Test:
   `TestOutOfScope`.
-- **On v6, an assign is a candidate only while `pos < scopeEnd`.** Code: `CodeGraph.lookupLocal`.
+- **On v6+, an assign is a candidate only while `pos < scopeEnd`.** Code: `CodeGraph.lookupLocal`.
   Why: a dominating definition otherwise stays listed after its inner scope, on a reused register.
   Test: `v2/TestLoopVarScope`.
 - **Resolve arguments, `this` included, by index.** Why: the compiler emits no assign for `this`.
@@ -149,17 +150,16 @@ slot; V2 describes register placement in a per-function `vars` blob.
 Known gap: the VM reports one location per value, so a variable moved between register and stack
 slot reads wrong before the move.
 
-### Bytecode v6
+### Bytecode v7
 
-v6 records a scope end per assign, and the VM keeps the register reserved until then.
+Since v6, bytecode records a scope end per assign, and the VM keeps the register reserved until then.
+v7 adds a build id, which matches a hot reloaded module to a `.hl`.
 
-- Only emitted with `-D hl-ver=2.0.0` or higher, and only applied under `--debug` **without**
+- Only emitted with `-D hl-ver=2.0.0` or higher, and scope ends only apply under `--debug` **without**
   `--debug-opt`. `<overwritten>` stays a supported outcome, not an error.
-- The flag only asks: an older `haxe.exe` silently writes v4. **Check the byte**: `xxd -l 8 test.hl`
-  must print `HLB` then `06`.
-- The `format` haxelib carries a local patch (`format/hl/Reader.hx`, `Data.hx`) to read v6.
-- The same flag writes v7 with a newer compiler: its build id is what matches a hot reloaded module
-  to a `.hl`, and `format` must read v7 too.
+- The flag only asks: an older `haxe.exe` silently writes an older version. **Check the byte**:
+  `xxd -l 8 test.hl` must print `HLB` then `07`.
+- The `format` haxelib must be able to read v7.
 
 ## Building / running
 
@@ -189,21 +189,21 @@ A change is tested only once all three are green:
 | command | VM | `tests/unit/` | `tests/v2/` |
 | --- | --- | --- | --- |
 | `hl RunCi.hl --hl-ver 1.16.0 --hl <v1>/x64/Release/hl.exe` | V1 | **v4** | skipped |
-| `hl RunCi.hl` | V2 on PATH | **v4** | **v6** |
-| `hl RunCi.hl --hl-ver 2.0.0` | V2 on PATH | **v6** | **v6** |
+| `hl RunCi.hl` | V2 on PATH | **v4** | **v7** |
+| `hl RunCi.hl --hl-ver 2.0.0` | V2 on PATH | **v7** | **v7** |
 
-The middle row compiles `tests/unit/` at v4 even on a V2 VM; only the third runs it at v6.
+The middle row compiles `tests/unit/` at v4 even on a V2 VM; only the third runs it at v7.
 
 > **A test that passes in all three goes in `tests/unit/`, never in `tests/v2/`** — even when its
-> subject is v6. `tests/v2/` is only for a test that needs a V2 VM or whose output differs between v4
-> and v6.
+> subject is v7. `tests/v2/` is only for a test that needs a V2 VM or whose output differs between v4
+> and v7.
 
 To keep a test in `tests/unit/`, read every value it prints again on a later line: past its last
-read a value is `<overwritten>` without v6.
+read a value is `<overwritten>` without v6+.
 
 ### Local VM builds
 
-One HashLink checkout per version (V2 branch, 1.16 tag). From each root:
+One HashLink checkout per version (master, 1.16 tag). From each root:
 
 ```sh
 MSBuild hl.vcxproj    /p:Configuration=Release /p:Platform=x64
@@ -212,8 +212,8 @@ MSBuild libhl.vcxproj /p:Configuration=Release /p:Platform=x64
 
 `hl.exe` holds the JIT, `libhl.dll` the debug API. Skip the second and `hl.exe` loads whatever
 `libhl.dll` is on `PATH`: register reads come back 0. **Suspect this first when most V2 tests fail
-with zeroed values**, and compare the two files' build times. Other projects in `hl.sln` fail on a
-missing v142 toolset; ignore them.
+with zeroed values**, and compare the two files' build times. The other projects in `hl.sln` are not
+needed; ignore their failures.
 
 ### Local Haxe compiler build
 
