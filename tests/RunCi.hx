@@ -25,8 +25,7 @@ class RunCi {
 		var versionFlags = hlVer == null ? [] : ["-D", "hl-ver=" + hlVer];
 		var debuggerHL = sys.FileSystem.absolutePath(basePath + "../debugger/debug" + (hlVer == null ? "" : "-" + hlVer) + ".hl");
 		var debuggerNode = sys.FileSystem.absolutePath(basePath + "../debugger/debugger.js");
-		if( hlVer != null && !useNode )
-			buildDebugger(basePath, debuggerHL, versionFlags);
+		buildDebugger(basePath, useNode ? ["node_debug.hxml"] : getDebuggerHLArgs(basePath, debuggerHL, versionFlags));
 		var debuggerBin = useNode ? "node" : hlBin;
 		var debuggerFile = useNode ? debuggerNode : debuggerHL;
 		// the v2 gate follows the VM that will run the tests, which without --hl-ver is whatever is on PATH
@@ -71,13 +70,18 @@ class RunCi {
 			} catch( e ) {
 			}
 			trace("run haxe with " + compileargs);
-			Sys.command("haxe", compileargs);
+			var compiled = Sys.command("haxe", compileargs) == 0;
 			// next versions of the program, one per line, for the tests that hot reload it
 			var reloads = try StringTools.trim(sys.io.File.getContent(fullPath + "/compile-reload.txt")).split("\n") catch( e ) [];
 			for( i in 0...reloads.length ) {
 				var reloadArgs = compileargs.concat(StringTools.trim(reloads[i]).split(" "));
 				reloadArgs[reloadArgs.indexOf("test.hl")] = "test-reload" + (i + 1) + ".hl";
-				Sys.command("haxe", reloadArgs);
+				compiled = Sys.command("haxe", reloadArgs) == 0 && compiled;
+			}
+			if( !compiled ) {
+				errorCount++;
+				log('[ERROR] $test: compilation failed');
+				continue;
 			}
 			// --cmd : the debuggee must run on the VM under test, not the `hl` on PATH
 			var process = new sys.io.Process(debuggerBin, [debuggerFile].concat(debuggerArgs).concat(["--cmd", hlBin, "--input", "input.txt"]));
@@ -127,19 +131,21 @@ class RunCi {
 	}
 
 	// reuse debugger.hxml so libs and class paths stay in sync, but retarget the output
-	static function buildDebugger( basePath : String, output : String, versionFlags : Array<String> ) {
-		var debuggerPath = sys.FileSystem.absolutePath(basePath + "../debugger");
+	static function getDebuggerHLArgs( basePath : String, output : String, versionFlags : Array<String> ) {
 		var args = [];
-		for( a in ~/[ \t\r\n]+/g.split(sys.io.File.getContent(debuggerPath + "/debugger.hxml")) )
+		for( a in ~/[ \t\r\n]+/g.split(sys.io.File.getContent(basePath + "../debugger/debugger.hxml")) )
 			if( a != "" ) args.push(a);
 		var hl = args.indexOf("-hl");
 		if( hl < 0 ) throw "no -hl target found in debugger.hxml";
 		args.splice(hl, 2);
-		args = args.concat(versionFlags).concat(["-hl", output]);
-		changeDirectory(debuggerPath);
+		return args.concat(versionFlags).concat(["-hl", output]);
+	}
+
+	static function buildDebugger( basePath : String, args : Array<String> ) {
+		changeDirectory(sys.FileSystem.absolutePath(basePath + "../debugger"));
 		trace("run haxe with " + args);
 		if( Sys.command("haxe", args) != 0 ) {
-			log('[ERROR] could not build the debugger for that version');
+			log('[ERROR] could not build the debugger');
 			Sys.exit(1);
 		}
 		changeDirectory(basePath);

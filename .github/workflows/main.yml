@@ -90,22 +90,15 @@ jobs:
         haxelib install vscode-debugadapter
     - name: Build extension
       run: make build
-    - name: Build CLI hl
-      if: matrix.runtime == 'hl'
-      run: |
-        cd debugger
-        haxe debugger.hxml
-        cd ..
     - uses: actions/setup-node@v7
       if: matrix.runtime == 'node'
       with:
         node-version: '22.x'
-    - name: Build CLI node
+    - name: Install CLI node dependencies
       if: matrix.runtime == 'node'
       run: |
         cd debugger
         npm install --ignore-scripts
-        haxe node_debug.hxml
         cd ..
     - name: Install hl 1.16
       if: matrix.hl == '1.16'

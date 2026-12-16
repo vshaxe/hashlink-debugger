@@ -119,8 +119,7 @@ that decodes it, then in the VM sources.
 ## HL V1 / V2 compatibility
 
 Both VM versions must keep working; `jit.hlVersion >= 2` is V2. V1 keeps every variable in an EBP
-slot; V2 describes register placement in a per-function `vars` blob. When changing variable
-resolution, run all three configurations.
+slot; V2 describes register placement in a per-function `vars` blob.
 
 - **Guard every use of the `vars` blob.** Code: `jit.getFunctionVars`. Why: it is `null` on V1, where
   `Eval.readRegAddress` returns an `AAddr` directly.
@@ -166,9 +165,7 @@ v6 records a scope end per assign, and the VM keeps the register reserved until 
 
 - Command-line debugger: `haxe debugger.hxml` in [debugger/](debugger/) → `debug.hl`, run with
   `hl debug.hl`; or `npm install` then `haxe node_debug.hxml` → `debugger.js`, run with `node`.
-- Tests: `haxe RunCi.hxml` then `hl RunCi.hl` in [tests/](tests/), with the `hl` on PATH and the
-  **prebuilt** `debugger/debug.hl` — rebuild it after a debugger change, or the suite tests the old
-  one.
+- Tests: `haxe RunCi.hxml` then `hl RunCi.hl` in [tests/](tests/), with the `hl` on PATH.
 - **Never delete or loosen an existing test to make a change pass; change its expected output only
   when the old one was wrong.** Why: tests are what lets a fix go without an entry here, so a failing
   one is a regression until shown otherwise.
@@ -180,10 +177,10 @@ v6 records a scope end per assign, and the VM keeps the register reserved until 
 - `platform.txt` lists the `Sys.systemName()` values a test runs on — only when the *behaviour* is
   platform-specific, never to hide a bug. `output-<Sys.systemName()>.txt` replaces `output.txt` where
   the correct output differs (usually the ABI); `output.txt` is SysV, and `Mac` falls back to it.
-- `--hl` sets the VM. `--hl-ver` adds `-D hl-ver=` to `tests/unit/` and rebuilds the debugger as
-  `debugger/debug-<version>.hl`. `--port` replaces the default port.
-- `--node` runs the prebuilt `debugger/debugger.js` on Node instead of `debug.hl`, with the
-  committed `hldebug-wrapper/lib/<os>/hldebug.node`.
+- `--hl` sets the VM. `--hl-ver` adds `-D hl-ver=` to `tests/unit/` and to the debugger build.
+  `--port` replaces the default port.
+- `--node` runs `debugger/debugger.js` on Node instead of `debug.hl`, with the committed
+  `hldebug-wrapper/lib/<os>/hldebug.node`.
 
 ### The three configurations
 
