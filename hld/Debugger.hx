@@ -463,8 +463,11 @@ class Debugger {
 	}
 
 	function evalResumeDebug() {
+		var timeout = customTimeout;
+		customTimeout = null;
 		resume();
 		wait(false, true);
+		customTimeout = timeout;
 	}
 
 	function close() {
