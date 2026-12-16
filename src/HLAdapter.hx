@@ -188,6 +188,7 @@ class HLAdapter extends DebugSession {
 		setClassPath(args.classPaths);
 		workspaceDirectory = formatDirPath(args.cwd);
 		Sys.setCwd(workspaceDirectory);
+		if( args.allowEval != null ) allowEvalGetters = args.allowEval;
 		startDebug(args.program,args.port, function(msg) {
 			if( msg != null ) {
 				errorMessageAndResponse(cast response, msg);

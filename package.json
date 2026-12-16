@@ -71,6 +71,11 @@
 					"markdownDescription": "How long to wait, in seconds, for the HL virtual machine to open its debug port. Raise it if a large program takes longer than this to start on your machine.",
 					"type": "number",
 					"default": 10
+				},
+				"hldebug.allowEval": {
+					"markdownDescription": "Automatically call the getter function for non-physical fields. Applies to sessions started after the change.",
+					"type": "boolean",
+					"default": false
 				}
 			}
 		},
@@ -135,7 +140,7 @@
 							},
 							"allowEval": {
 								"type": "boolean",
-								"description": "Automatically call the getter function for non-physical fields."
+								"description": "Automatically call the getter function for non-physical fields. Overrides the hldebug.allowEval setting."
 							},
 						"optimizeDebug": {
 							"type": "boolean",
@@ -164,6 +169,10 @@
 								"type": "number",
 								"decscription": "Port to connect to.",
 								"default": 6112
+							},
+							"allowEval": {
+								"type": "boolean",
+								"description": "Automatically call the getter function for non-physical fields. Overrides the hldebug.allowEval setting."
 							}
 						}
 					}

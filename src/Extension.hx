@@ -22,6 +22,9 @@ class Extension {
 		if (config.optimizeDebug == null) {
 			config.optimizeDebug = Vscode.workspace.getConfiguration("hldebug").get("optimizeDebug", false);
 		}
+		if (config.allowEval == null) {
+			config.allowEval = Vscode.workspace.getConfiguration("hldebug").get("allowEval", false);
+		}
 		return new Promise(function(resolve:DebugConfiguration->Void, reject) {
 			var vshaxe:Vshaxe = Vscode.extensions.getExtension("nadako.vshaxe").exports;
 			vshaxe.getActiveConfiguration().then(function(haxeConfig) {
