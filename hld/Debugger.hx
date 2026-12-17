@@ -556,6 +556,16 @@ class Debugger {
 		return v;
 	}
 
+	public function getExceptionText() : Null<String> {
+		var exc = getException();
+		if( exc == null )
+			return null;
+		return switch( exc.v ) {
+		case VString(str, _): str;
+		default: eval.valueStr(exc);
+		}
+	}
+
 	public function getVMExceptionStack() {
 		var t = threads.get(currentThread);
 		if( t == null )

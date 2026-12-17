@@ -502,15 +502,9 @@ class HLAdapter extends DebugSession {
 		switch( msg ) {
 		case Breakpoint, Watchbreak:
 			//debug("Thread " + dbg.currentThread + " paused " + frameStr(dbg.getStackFrame()));
-			var exc = dbg.getException();
-			var str = null;
-			if( exc != null ) {
-				str = switch( exc.v ) {
-				case VString(str, _): str;
-				default: dbg.eval.valueStr(exc);
-				};
-				debug("Exception: " + str);
-			}
+			var exc = dbg.getExceptionText();
+			if( exc != null )
+				debug("Exception: " + exc);
 
 			var reason = if( msg == Watchbreak )
 				"data breakpoint"
@@ -529,7 +523,7 @@ class HLAdapter extends DebugSession {
 				dbg.setCurrentThread(tid);
 				debug("Switch thread "+tid);
 			}
-			var ev = new StoppedEvent(reason, tid, str);
+			var ev = new StoppedEvent(reason, tid, exc);
 			ev.allThreadsStopped = true;
 			sendEvent(ev);
 		case Error, StackOverflow:

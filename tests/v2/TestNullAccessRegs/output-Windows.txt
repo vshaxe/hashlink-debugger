@@ -1,6 +1,6 @@
 > r
 Thread paused Test.hx:40 ($Test::boom)
-Exception: "Null access .id"
+Exception: Null access .id
 > bt
 Test.hx:40 ($Test::boom)
 Test.hx:31 ($Test::deep3)

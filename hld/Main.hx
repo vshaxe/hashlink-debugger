@@ -196,9 +196,9 @@ class Main {
 		case Breakpoint:
 			var threadName = if( isCi ) "Thread" else dbg.getThreadName(dbg.stoppedThread);
 			Sys.println(threadName + " paused " + frameStr(dbg.getStackFrame()));
-			var exc = dbg.getException();
+			var exc = dbg.getExceptionText();
 			if( exc != null )
-				Sys.println("Exception: "+dbg.eval.valueStr(exc));
+				Sys.println("Exception: "+exc);
 		case Error:
 			Sys.println("*** an error has occured, paused ***");
 		case Watchbreak:

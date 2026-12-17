@@ -25,7 +25,7 @@ Thread paused Test.hx:3 ($Test::twice)
 Thread paused Test.hx:26 ($Test::main)
 > r
 Thread paused Test.hx:12 ($Test::fail)
-Exception: "err"
+Exception: err
 > n
 Thread paused Test.hx:8 ($Test::inc)
 > p i
@@ -42,7 +42,7 @@ Thread paused Test.hx:33 ($Test::main)
 3 : Int
 > r
 Thread paused Test.hx:18 ($Test::catchHere)
-Exception: "err2"
+Exception: err2
 > n
 Thread paused Test.hx:22 ($Test::catchHere)
 > p x
