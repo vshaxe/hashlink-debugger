@@ -1407,7 +1407,10 @@ class Debugger {
 
 	public function end() {
 		close();
-		if( stoppedThread != null ) resume();
+		if( stoppedThread != null ) {
+			api.resume(stoppedThread);
+			stoppedThread = null;
+		}
 		if( api != null ) {
 			api.stop();
 			api = null;
