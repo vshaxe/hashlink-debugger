@@ -6,12 +6,12 @@ Thread paused Test.hx:9 ($Test::main)
 Exception: Failed(42)
 > c
 Thread paused Test.hx:13 ($Test::main)
-Exception: "Null access .x"
+Exception: Null access .x
 > c
 Thread paused Test.hx:15 ($Test::main)
 > p e
 "Null access .x" : hl.Bytes
 > c
 Thread paused Test.hx:17 ($Test::main)
-Exception: "Null access .x"
+Exception: Null access .x
 > q

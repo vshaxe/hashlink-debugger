@@ -169,7 +169,7 @@ class Main {
 	function dumpProcessOut() {
 		if( process == null ) return;
 		#if nodejs
-		process.kill();
+		process.kill("SIGKILL");
 		#else
 		if( process.exitCode(false) == null ) process.kill();
 		Sys.print(process.stdout.readAll().toString());
@@ -196,14 +196,14 @@ class Main {
 		case Breakpoint:
 			var threadName = if( isCi ) "Thread" else dbg.getThreadName(dbg.stoppedThread);
 			Sys.println(threadName + " paused " + frameStr(dbg.getStackFrame()));
-			var exc = dbg.getException();
+			var exc = dbg.getExceptionText();
 			if( exc != null )
-				Sys.println("Exception: "+dbg.eval.valueStr(exc));
+				Sys.println("Exception: "+exc);
 		case Error:
 			Sys.println("*** an error has occured, paused ***");
 		case Watchbreak:
 			var w = dbg.watchBreak;
-			Sys.println("Watch change " + w.ptr.toString() + ":" + w.t.toString() + " = " + dbg.eval.valueStr(dbg.eval.fetch(w)) + " at "+frameStr(dbg.getStackFrame()));
+			Sys.println("Watch change " + w.ptr.toString() + ":" + dbg.eval.typeStr(w.t) + " = " + dbg.eval.valueStr(dbg.eval.fetch(w)) + " at "+frameStr(dbg.getStackFrame()));
 		case Timeout:
 			handleResult(dbg.pause());
 		case StackOverflow:
@@ -242,7 +242,7 @@ class Main {
 			if( !isCi )
 				dumpProcessOut();
 			else if( process != null )
-				process.kill();
+				process.kill(#if nodejs "SIGKILL" #end);
 			return false;
 		case "r", "run", "c", "continue":
 			var time = args.shift();
@@ -307,12 +307,12 @@ class Main {
 				v.hint = HNoEscape;
 			default:
 			}
-			Sys.println(dbg.eval.valueStr(v) + " : " + v.t.toString());
+			Sys.println(dbg.eval.valueStr(v) + " : " + dbg.eval.valueTypeStr(v));
 			var fields = dbg.eval.getFields(v);
 			if( fields != null )
 				for( f in fields ) {
 					var fv = dbg.eval.readField(v, f);
-					Sys.println("  " + f + " = " + dbg.eval.valueStr(fv) + " : " + fv.t.toString());
+					Sys.println("  " + f + " = " + dbg.eval.valueStr(fv) + " : " + dbg.eval.valueTypeStr(fv));
 				}
 			switch( v.v ) {
 			case VClosure(_):
@@ -341,7 +341,7 @@ class Main {
 				Sys.println("Error " + e + haxe.CallStack.toString(haxe.CallStack.exceptionStack()));
 				return true;
 			}
-			Sys.println("Watching " + v.ptr.toString() + ":" + v.t.toString() + " " + dbg.eval.valueStr(dbg.eval.fetch(v)));
+			Sys.println("Watching " + v.ptr.toString() + ":" + dbg.eval.typeStr(v.t) + " " + dbg.eval.valueStr(dbg.eval.fetch(v)));
 		case "unwatch":
 			var param = nextArg();
 			var count = 0;
@@ -388,7 +388,7 @@ class Main {
 		case "info":
 			function printVar( name : String ) {
 				var v = dbg.getValue(name);
-				Sys.println(" " + name+" = " + (v == null ? "???" : dbg.eval.valueStr(v) + " : " + v.t.toString()));
+				Sys.println(" " + name+" = " + (v == null ? "???" : dbg.eval.valueStr(v) + " : " + dbg.eval.valueTypeStr(v)));
 			}
 			function printDebugRegs( kind : Debugger.DebugRegsKind, ?fidx : Int ) {
 				var ctx = fidx == null ? dbg.getDebugContext() : 'fidx=$fidx';
@@ -470,7 +470,7 @@ class Main {
 			if( value == null )
 				Sys.println("Failed to set expression");
 			else
-				Sys.println(dbg.eval.valueStr(value) + " : " + value.t.toString());
+				Sys.println(dbg.eval.valueStr(value) + " : " + dbg.eval.valueTypeStr(value));
 		case "cd":
 			try Sys.setCwd(args.shift()) catch( e : Dynamic ) Sys.println(""+e);
 		default:

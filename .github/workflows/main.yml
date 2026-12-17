@@ -34,6 +34,11 @@ jobs:
         cd debugger
         haxe debugger.hxml
         cd ..
+    - name: Build CLI node
+      run: |
+        cd debugger
+        haxe node_debug.hxml
+        cd ..
     - uses: actions/setup-node@v7
       with:
         node-version: '22.x'
@@ -70,7 +75,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runtime: [hl, node]
+        runtime: [hl, adapter]
         hl: [master, '1.16']
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -91,15 +96,13 @@ jobs:
     - name: Build extension
       run: make build
     - uses: actions/setup-node@v7
-      if: matrix.runtime == 'node'
+      if: matrix.runtime == 'adapter'
       with:
         node-version: '22.x'
-    - name: Install CLI node dependencies
-      if: matrix.runtime == 'node'
+    - name: Install adapter node dependencies
+      if: matrix.runtime == 'adapter'
       run: |
-        cd debugger
         npm install --ignore-scripts
-        cd ..
     - name: Install hl 1.16
       if: matrix.hl == '1.16'
       run: |
@@ -122,5 +125,5 @@ jobs:
       run: |
         cd tests
         haxe RunCi.hxml
-        hl RunCi.hl ${{ matrix.hl == '1.16' && '--hl-ver 1.16.0' || '' }} ${{ matrix.runtime == 'node' && '--node' || '' }}
+        hl RunCi.hl ${{ matrix.hl == '1.16' && '--hl-ver 1.16.0' || '' }} ${{ matrix.runtime == 'adapter' && '--adapter' || '' }}
         cd ..

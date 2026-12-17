@@ -19,4 +19,5 @@ r
 "p cArr:CArray<Point,count>"
 "p cArr:CArray<Point>[2]"
 "p cArr:CArray<Point>[count-1]"
+"p nullable"
 q

@@ -137,7 +137,7 @@ class HLAdapter extends DebugSession {
 			if( doDebug ) {
 				startDebug(args.program, port, function(msg) {
 					if( msg != null ) {
-						proc.kill();
+						proc.kill("SIGKILL");
 						dbg = null;
 						onError(msg);
 						return;
@@ -502,15 +502,9 @@ class HLAdapter extends DebugSession {
 		switch( msg ) {
 		case Breakpoint, Watchbreak:
 			//debug("Thread " + dbg.currentThread + " paused " + frameStr(dbg.getStackFrame()));
-			var exc = dbg.getException();
-			var str = null;
-			if( exc != null ) {
-				str = switch( exc.v ) {
-				case VString(str, _): str;
-				default: dbg.eval.valueStr(exc);
-				};
-				debug("Exception: " + str);
-			}
+			var exc = dbg.getExceptionText();
+			if( exc != null )
+				debug("Exception: " + exc);
 
 			var reason = if( msg == Watchbreak )
 				"data breakpoint"
@@ -529,7 +523,7 @@ class HLAdapter extends DebugSession {
 				dbg.setCurrentThread(tid);
 				debug("Switch thread "+tid);
 			}
-			var ev = new StoppedEvent(reason, tid, str);
+			var ev = new StoppedEvent(reason, tid, exc);
 			ev.allThreadsStopped = true;
 			sendEvent(ev);
 		case Error, StackOverflow:
@@ -767,7 +761,7 @@ class HLAdapter extends DebugSession {
 	function makeVar( name : String, value : hld.Value, ?evalName : String ) : vscode.debugProtocol.DebugProtocol.Variable {
 		if( value == null )
 			return { name : name, value : "Unknown variable", variablesReference : 0 };
-		var tstr = dbg.eval.typeStr(value.t);
+		var tstr = dbg.eval.valueTypeStr(value);
 		var pstr = switch( value.hint ) {
 			case HPointer:
 				var p = @:privateAccess dbg.eval.getPtr(value);
@@ -789,18 +783,8 @@ class HLAdapter extends DebugSession {
 		case VArray(_, len, _, _), VMap(_, len, _, _):
 			var str = dbg.eval.valueStr(value);
 			return { name : name, type : tstr, value : str + pstr, evaluateName : evalName ?? "#" + str, variablesReference : len == 0 ? 0 : allocValue(VValue(value, evalName)), indexedVariables : len };
-		case VBytes(len, _):
-			switch( value.hint ) {
-			case HReadBytes(t, _):
-				var str = dbg.eval.valueStr(value);
-				return { name : name, type : dbg.eval.typeStr(t), value : str, evaluateName : evalName ?? "#" + str, variablesReference : 0 };
-			default:
-			}
-			if( len < 0 ) {
-				var str = dbg.eval.valueStr(value);
-				return { name : name, type : tstr, value : str + pstr, evaluateName : evalName ?? "#" + str, variablesReference : 0 };
-			}
-			var str = tstr+":"+len;
+		case VBytes(len, _) if( len >= 0 && !value.hint.match(HReadBytes(_)) ):
+			var str = dbg.eval.valueStr(value);
 			return { name : name, type : tstr, value : str + pstr, evaluateName : evalName ?? "#" + str, variablesReference : allocValue(VValue(value, evalName)), indexedVariables : (len+15)>>4 };
 		case VClosure(f,context,_):
 			var str = dbg.eval.funStr(f, value.hint == HPointer);
@@ -1020,7 +1004,7 @@ class HLAdapter extends DebugSession {
 
 	override function disconnectRequest(response:DisconnectResponse, args:DisconnectArguments) {
 		debug("Disconnect request");
-		if( proc != null ) proc.kill();
+		if( proc != null ) proc.kill("SIGKILL");
 		sendResponse(response);
 		if( dbg != null && dbg.stoppedThread != null ) {
 			var ev = new ContinuedEvent(dbg.stoppedThread, true);

@@ -556,6 +556,16 @@ class Debugger {
 		return v;
 	}
 
+	public function getExceptionText() : Null<String> {
+		var exc = getException();
+		if( exc == null )
+			return null;
+		return switch( exc.v ) {
+		case VString(str, _): str;
+		default: eval.valueStr(exc);
+		}
+	}
+
 	public function getVMExceptionStack() {
 		var t = threads.get(currentThread);
 		if( t == null )
@@ -1407,7 +1417,10 @@ class Debugger {
 
 	public function end() {
 		close();
-		if( stoppedThread != null ) resume();
+		if( stoppedThread != null ) {
+			api.resume(stoppedThread);
+			stoppedThread = null;
+		}
 		if( api != null ) {
 			api.stop();
 			api = null;
@@ -1524,7 +1537,11 @@ class Debugger {
 
 			var codePos = jit.getCodePos(b.ifun, b.pos);
 			var old = getAsm(codePos);
-			setAsm(codePos, INT3);
+			if( stoppedThread != null && getCodePos(stoppedThread) == codePos ) {
+				singleStep(stoppedThread);
+				nextStep = codePos;
+			} else
+				setAsm(codePos, INT3);
 			breakPoints.push({ fid : b.ifun, pos : b.pos, oldByte : old, codePos : codePos, condition : condition });
 			set = true;
 		}
@@ -1553,7 +1570,7 @@ class Debugger {
 		if( !isPatchedAt(bp.codePos) )
 			setAsm(bp.codePos, bp.oldByte);
 		if( nextStep == bp.codePos ) {
-			singleStep(currentThread, false);
+			singleStep(stoppedThread, false);
 			nextStep = Pointer.make(0, 0);
 		}
 	}

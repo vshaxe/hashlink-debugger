@@ -11,9 +11,9 @@ Thread paused Test.hx:13 ($Test::main)
 > p raw[5]
 5 : hl.UI8
 > p raw:UI8(1)
-219 : hl.Bytes
+219 : hl.UI8
 > p raw:I32(4)
-117835012 : hl.Bytes
+117835012 : Int
 > p raw:Array<I32,3>
 [56141, 117835012, 185207048] : hl.Bytes
 > p raw:Array<I32,count>
