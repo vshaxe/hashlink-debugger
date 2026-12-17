@@ -14,13 +14,13 @@ BBB" : String
 > p multilineString:s
 "AAA\nBBB" : String
 > p bytes:UI8(0)
-1 : hl.Bytes
+1 : hl.UI8
 > p bytes:UI16(0)
-513 : hl.Bytes
+513 : hl.UI16
 > p bytes:I32(0)
-67305985 : hl.Bytes
+67305985 : Int
 > p bytes:I64(0)
-578437695752307201 : hl.Bytes
+578437695752307201 : hl.I64
 > p flags
 6 : Int
 > p flags:EnumFlags<MyFlag>
@@ -30,9 +30,9 @@ CFlag : MyFlag
 > p ef:EnumIndex<MyFlag>
 CFlag : MyFlag
 > p cArr
-#hl_carray : hl.NativeAbstract<hl_carray>
+#hl_carray : #hl_carray
 > p cArr:CArray<Point,count>
-[Point, Point, Point, Point, Point, Point, Point, Point, Point, Point] : hl.NativeAbstract<hl_carray>
+[Point, Point, Point, Point, Point, Point, Point, Point, Point, Point] : #hl_carray
 > p cArr:CArray<Point>[2]
 Point : Point
   x = 32 : Int
@@ -41,4 +41,6 @@ Point : Point
 Point : Point
   x = 39 : Int
   y = 139 : Int
+> p nullable
+10 : Null<Int>
 > q

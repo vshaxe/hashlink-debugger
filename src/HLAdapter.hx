@@ -761,7 +761,7 @@ class HLAdapter extends DebugSession {
 	function makeVar( name : String, value : hld.Value, ?evalName : String ) : vscode.debugProtocol.DebugProtocol.Variable {
 		if( value == null )
 			return { name : name, value : "Unknown variable", variablesReference : 0 };
-		var tstr = dbg.eval.typeStr(value.t);
+		var tstr = dbg.eval.valueTypeStr(value);
 		var pstr = switch( value.hint ) {
 			case HPointer:
 				var p = @:privateAccess dbg.eval.getPtr(value);
@@ -783,18 +783,8 @@ class HLAdapter extends DebugSession {
 		case VArray(_, len, _, _), VMap(_, len, _, _):
 			var str = dbg.eval.valueStr(value);
 			return { name : name, type : tstr, value : str + pstr, evaluateName : evalName ?? "#" + str, variablesReference : len == 0 ? 0 : allocValue(VValue(value, evalName)), indexedVariables : len };
-		case VBytes(len, _):
-			switch( value.hint ) {
-			case HReadBytes(t, _):
-				var str = dbg.eval.valueStr(value);
-				return { name : name, type : dbg.eval.typeStr(t), value : str, evaluateName : evalName ?? "#" + str, variablesReference : 0 };
-			default:
-			}
-			if( len < 0 ) {
-				var str = dbg.eval.valueStr(value);
-				return { name : name, type : tstr, value : str + pstr, evaluateName : evalName ?? "#" + str, variablesReference : 0 };
-			}
-			var str = tstr+":"+len;
+		case VBytes(len, _) if( len >= 0 && !value.hint.match(HReadBytes(_)) ):
+			var str = dbg.eval.valueStr(value);
 			return { name : name, type : tstr, value : str + pstr, evaluateName : evalName ?? "#" + str, variablesReference : allocValue(VValue(value, evalName)), indexedVariables : (len+15)>>4 };
 		case VClosure(f,context,_):
 			var str = dbg.eval.funStr(f, value.hint == HPointer);

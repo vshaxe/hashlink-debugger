@@ -996,10 +996,17 @@ class Eval {
 		case HAbstract(name):
 			return "#"+name;
 		case HNull(t):
-			return typeStr(t);
+			return "Null<" + typeStr(t, depth) + ">";
 		default:
 			var s = t.toString();
 			return s == null || s == "" ? "<" + Type.enumConstructor(t) + ">" : s;
+		}
+	}
+
+	public function valueTypeStr( v : Value ) {
+		return switch( [v.v, v.hint] ) {
+		case [VBytes(_), HReadBytes(t, _)]: typeStr(t);
+		default: typeStr(v.t);
 		}
 	}
 

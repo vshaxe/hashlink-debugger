@@ -19,8 +19,8 @@ class Test {
 			cArr[i].x = 30+i;
 			cArr[i].y = 130+i;
 		}
-
-		trace(i, multilineString, bytes, flags, ef, cArr);
+		var nullable : Null<Int> = count;
+		trace(i, multilineString, bytes, flags, ef, cArr, nullable);
 	}
 }
 
