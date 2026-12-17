@@ -1,0 +1,20 @@
+--ci
+test.hl
+"b Test.hx:14"
+"b Test.hx:9"
+r
+"p getId()"
+"p x"
+r
+"p x"
+r
+"b Test.hx:28 Test.stepped(0)==1"
+"b Test.hx:33"
+"b Test.hx:34"
+r
+n
+"p n"
+r
+"p r"
+r
+q

@@ -455,6 +455,7 @@ class Debugger {
 		this.api = api;
 		eval = new Eval(api, jit);
 		eval.resumeDebug = evalResumeDebug;
+		eval.enableBreakpoints = enableBreakpoints;
 		eval.setSingleStep = singleStep;
 		if( !api.start() )
 			return false;
@@ -468,6 +469,12 @@ class Debugger {
 		resume();
 		wait(false, true);
 		customTimeout = timeout;
+	}
+
+	function enableBreakpoints( set : Bool ) {
+		for( b in breakPoints )
+			if( b.oldByte >= 0 && b.codePos != nextStep && !isPatchedAt(b.codePos) )
+				setAsm(b.codePos, set ? INT3 : b.oldByte);
 	}
 
 	function close() {

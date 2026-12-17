@@ -1,0 +1,34 @@
+> b Test.hx:14
+Breakpoint set line 14
+> b Test.hx:9
+Breakpoint set line 9
+> r
+Thread paused Test.hx:14 (Unit::update)
+> p getId()
+1 : Int
+> p x
+11 : Int
+> r
+Thread paused Test.hx:14 (Unit::update)
+> p x
+21 : Int
+> r
+Thread paused Test.hx:9 (Unit::getId)
+> b Test.hx:28 Test.stepped(0)==1
+Breakpoint set line 28, cond: Test.stepped(0)==1
+> b Test.hx:33
+Breakpoint set line 33
+> b Test.hx:34
+Breakpoint set line 34
+> r
+Thread paused Test.hx:33 ($Test::stepped)
+> n
+Thread paused Test.hx:28 ($Test::condBreak)
+> p n
+1 : Int
+> r
+Thread paused Test.hx:34 ($Test::stepped)
+> p r
+1 : Int
+> r
+Process has exit

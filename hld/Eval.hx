@@ -600,6 +600,7 @@ class Eval {
 		// the call might run the code after eip, use the entry point which has already run
 		var main = jit.modules[0].module;
 		var callPos = jit.getFunctionPos(main.getFunctionIndex(main.code.entryPoint));
+		enableBreakpoints(false);
 		var prevAsm = new Buffer(asmSize);
 		if( !api.read(callPos, prevAsm, asmSize) )
 			throw "assert";
@@ -625,6 +626,7 @@ class Eval {
 		// restore
 		api.write(callPos, prevAsm, asmSize);
 		api.flush(callPos, asmSize);
+		enableBreakpoints(true);
 		var ptr = api.readRegister(currentThread, eax);
 		var nip = api.readRegister(currentThread, Eip).sub(callPos);
 		api.writeRegister(currentThread, eax, prevEax);
@@ -640,6 +642,10 @@ class Eval {
 	}
 
 	public dynamic function resumeDebug() {
+		throw "Not implemented";
+	}
+
+	public dynamic function enableBreakpoints( set : Bool ) {
 		throw "Not implemented";
 	}
 
