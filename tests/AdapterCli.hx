@@ -63,7 +63,7 @@ class AdapterCli extends HLAdapter {
 	}
 
 	static function fail( msg : String ) {
-		HLAdapter.inst?.proc?.kill();
+		HLAdapter.inst?.proc?.kill("SIGKILL");
 		Sys.stderr().writeString(msg + "\n");
 		Sys.exit(1);
 	}

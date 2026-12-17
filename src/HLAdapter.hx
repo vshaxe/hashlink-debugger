@@ -137,7 +137,7 @@ class HLAdapter extends DebugSession {
 			if( doDebug ) {
 				startDebug(args.program, port, function(msg) {
 					if( msg != null ) {
-						proc.kill();
+						proc.kill("SIGKILL");
 						dbg = null;
 						onError(msg);
 						return;
@@ -1004,7 +1004,7 @@ class HLAdapter extends DebugSession {
 
 	override function disconnectRequest(response:DisconnectResponse, args:DisconnectArguments) {
 		debug("Disconnect request");
-		if( proc != null ) proc.kill();
+		if( proc != null ) proc.kill("SIGKILL");
 		sendResponse(response);
 		if( dbg != null && dbg.stoppedThread != null ) {
 			var ev = new ContinuedEvent(dbg.stoppedThread, true);

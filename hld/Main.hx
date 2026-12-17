@@ -169,7 +169,7 @@ class Main {
 	function dumpProcessOut() {
 		if( process == null ) return;
 		#if nodejs
-		process.kill();
+		process.kill("SIGKILL");
 		#else
 		if( process.exitCode(false) == null ) process.kill();
 		Sys.print(process.stdout.readAll().toString());
@@ -242,7 +242,7 @@ class Main {
 			if( !isCi )
 				dumpProcessOut();
 			else if( process != null )
-				process.kill();
+				process.kill(#if nodejs "SIGKILL" #end);
 			return false;
 		case "r", "run", "c", "continue":
 			var time = args.shift();
