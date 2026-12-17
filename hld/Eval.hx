@@ -474,9 +474,10 @@ class Eval {
 
 		function pushReg(r:NativeReg) {
 			if( r.isFpu() ) {
-				asmOut.addInt32(0x10EC8348); // sub rsp, 16
+				asmOut.addInt32(0x08EC8348); // sub rsp, 8
 				// movsd [rsp], xmm?
 				asmOut.addByte(0xF2);
+				if( r.toInt() >= 24 ) asmOut.addByte(0x44);
 				asmOut.addByte(0x0F);
 				asmOut.addByte(0x11);
 				asmOut.addByte(0x04 + (r.toInt() & 7) * 8);
@@ -491,12 +492,12 @@ class Eval {
 			if( r.isFpu() ) {
 				// movsd xmm?, [rsp]
 				asmOut.addByte(0xF2);
+				if( r.toInt() >= 24 ) asmOut.addByte(0x44);
 				asmOut.addByte(0x0F);
 				asmOut.addByte(0x10);
 				asmOut.addByte(0x04 + (r.toInt() & 7) * 8);
 				asmOut.addByte(0x24);
-				// add rsp, 16
-				asmOut.addInt32(0x10C48348); // add rsp, 16
+				asmOut.addInt32(0x08C48348); // add rsp, 8
 				return;
 			}
 			if( r.is64() ) asmOut.addByte(0x41);
@@ -520,10 +521,11 @@ class Eval {
 		var nextCpu = 0, nextFpu = 0;
 		// Save all SCRATCH_REGS because we might be in the middle of a function
 		var callRegs = jit.isWinCall ? [Ecx, Edx, R8, R9, R10, R11] : [Edi, Esi, Edx, Ecx, R8, R9, R10, R11];
-		for( i => r in callRegs ) {
+		var fpuCount = jit.isWinCall ? 6 : 16;
+		for( r in callRegs )
 			pushReg(r);
+		for( i in 0...fpuCount )
 			pushReg(NativeReg.XMM(i));
-		}
 		var regs = [];
 		for( v in vargs ) {
 			var isCpu = !isFloat(v.t);
@@ -569,28 +571,16 @@ class Eval {
 		asmOut.addByte(0xFF); // call eax
 		asmOut.addByte(0xD0);
 		switch( tret ) {
-		case HF32:
-			asmOut.addInt32(0x10EC8348); // sub rsp, 16
-			// movss [rsp], xmm0
-			asmOut.addInt32(0x04110FF3);
-			asmOut.addByte(0x24);
+		case HF32, HF64:
+			pushReg(NativeReg.XMM(0));
 			popReg(Eax);
-			asmOut.addInt32(0x08C48348); // add rsp, 8
-		case HF64:
-			asmOut.addInt32(0x10EC8348); // sub rsp, 16
-			// movsd [rsp], xmm0
-			asmOut.addInt32(0x04110FF2);
-			asmOut.addByte(0x24);
-			popReg(Eax);
-			asmOut.addInt32(0x08C48348); // add rsp, 8
 		default:
 			// use RAX
 		}
-		for( i in 0...callRegs.length ) {
-			var i = callRegs.length - 1 - i;
-			popReg(NativeReg.XMM(i));
-			popReg(callRegs[i]);
-		}
+		for( i in 0...fpuCount )
+			popReg(NativeReg.XMM(fpuCount - 1 - i));
+		for( i in 0...callRegs.length )
+			popReg(callRegs[callRegs.length - 1 - i]);
 		asmOut.addByte(0xCC); // break
 		// patch the code
 		var asmOut = asmOut.getBytes();
