@@ -94,8 +94,6 @@ that decodes it, then in the VM sources.
   single-step trap.** Code: `Debugger.wait`. Why: resuming mid-instruction corrupts `rsp`. Tests:
   `TestReturnBreakpoint`, `TestStepMultiReturn` (guards only a VM without the `--debug` epilogue
   `NOP`), both needing three values live across a call to get a shared epilogue.
-- **Clear `Debugger.customTimeout` when the command that set it ends.** Code: `Main` (`c <timeout>`),
-  `HLAdapter`. Why: otherwise the next step, or a call inside `p`, aborts on an unrelated thread event.
 
 ### Hot reload
 

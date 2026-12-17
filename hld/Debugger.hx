@@ -109,7 +109,6 @@ class Debugger {
 	public var stoppedThread(default,set) : Null<Int>;
 	public var currentThread(default,set) : Null<Int>;
 
-	public var customTimeout : Null<Float>;
 	public var printHotReload = false;
 
 	public var watchBreak : Address; // set if breakpoint occur on watch expression
@@ -464,11 +463,8 @@ class Debugger {
 	}
 
 	function evalResumeDebug() {
-		var timeout = customTimeout;
-		customTimeout = null;
 		resume();
 		wait(false, true);
-		customTimeout = timeout;
 	}
 
 	function enableBreakpoints( set : Bool ) {
@@ -485,7 +481,7 @@ class Debugger {
 		}
 	}
 
-	public function run() {
+	public function run( timeout : Null<Float> ) {
 		afterStep = false;
 		// closing the socket or sending RUN will unlock waiting thread
 		if( jit.hasModulesInfos() ) {
@@ -497,7 +493,7 @@ class Debugger {
 			close();
 		if( stoppedThread != null )
 			resume();
-		return wait();
+		return wait(timeout);
 	}
 
 	public function getThreads() {
@@ -640,12 +636,12 @@ class Debugger {
 		return fields;
 	}
 
-	function wait( onSingleStep = false, onEvalCall = false, onPause = false ) : Api.WaitResult {
+	function wait( onSingleStep = false, onEvalCall = false, onPause = false, timeout : Null<Float> = null ) : Api.WaitResult {
 		var cmd = null;
 		var condition : String = null;
 		watchBreak = null;
 		while( true ) {
-			cmd = api.wait(customTimeout == null ? 1000 : Math.ceil(customTimeout * 1000));
+			cmd = api.wait(timeout == null ? 1000 : Math.ceil(timeout * 1000));
 
 			if( cmd.r == Breakpoint && !onEvalCall && (jit.isCodePtr(nextStep) || onSingleStep) ) {
 				if( onSingleStep ) {
@@ -683,7 +679,7 @@ class Debugger {
 			case Timeout, Handled:
 				checkWatchedFile();
 
-				if( customTimeout != null )
+				if( timeout != null )
 					return cmd.r;
 
 			case Breakpoint:
@@ -692,7 +688,7 @@ class Debugger {
 					stoppedThread = tid;
 					syncModules();
 					resume();
-					if( customTimeout != null )
+					if( timeout != null )
 						return Handled;
 					continue;
 				}
@@ -890,7 +886,7 @@ class Debugger {
 
 		function runToStop() {
 			var r;
-			do r = run() while( r == Handled );
+			do r = run(null) while( r == Handled );
 			return r;
 		}
 

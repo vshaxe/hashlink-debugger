@@ -451,11 +451,11 @@ class HLAdapter extends DebugSession {
 	function run() {
 		if( dbg == null )
 			return true;
-		dbg.customTimeout = 0;
+		var timeout = 0.;
 		var ret = false;
 		var count = 0;
 		while( true ) {
-			var msg = dbg.run();
+			var msg = dbg.run(timeout);
 			handleWait(msg);
 			switch( msg ) {
 			case Timeout:
@@ -465,7 +465,7 @@ class HLAdapter extends DebugSession {
 				break;
 			case Handled, SingleStep:
 				// wait a bit (prevent locking the process until next tick when many events are pending)
-				dbg.customTimeout = 0.1;
+				timeout = 0.1;
 				// prevent small loop with conditional breakpoint locking the adapter process
 				count++;
 				if( count > 100 ) {
@@ -474,8 +474,6 @@ class HLAdapter extends DebugSession {
 				}
 			}
 		}
-		if( dbg != null )
-			dbg.customTimeout = null;
 		return ret;
 	}
 

@@ -205,7 +205,6 @@ class Main {
 			var w = dbg.watchBreak;
 			Sys.println("Watch change " + w.ptr.toString() + ":" + w.t.toString() + " = " + dbg.eval.valueStr(dbg.eval.fetch(w)) + " at "+frameStr(dbg.getStackFrame()));
 		case Timeout:
-			dbg.customTimeout = null;
 			handleResult(dbg.pause());
 		case StackOverflow:
 			Sys.println("*** stack overflow, paused ***");
@@ -247,14 +246,13 @@ class Main {
 			return false;
 		case "r", "run", "c", "continue":
 			var time = args.shift();
-			dbg.customTimeout = time == null ? null : Std.parseFloat(time);
+			var timeout = time == null ? null : Std.parseFloat(time);
 			while( true ) {
-				var r = dbg.run();
+				var r = dbg.run(timeout);
 				if( r == Handled ) continue;
 				handleResult(r);
 				break;
 			}
-			dbg.customTimeout = null;
 		case "bt", "backtrace":
 			for( f in dbg.getBackTrace() )
 				Sys.println(frameStr(f));
