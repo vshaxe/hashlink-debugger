@@ -1001,7 +1001,7 @@ class HLAdapter extends DebugSession {
 
 	override function pauseRequest(response:PauseResponse, args:PauseArguments):Void {
 		debug("Pause request");
-		if( dbg.stoppedThread != null ) {
+		if( !shouldRun && dbg.stoppedThread != null ) {
 			// already paused, stop all threads
 			sendResponse(response);
 			for( tid in threads.keys() ) {
@@ -1013,8 +1013,9 @@ class HLAdapter extends DebugSession {
 			return;
 		}
 		isPause = true;
+		shouldRun = false;
 		sendResponse(response);
-		safe(() -> handleWait(dbg.pause()));
+		safe(() -> handleWait(dbg.stoppedThread != null ? Breakpoint : dbg.pause()));
 	}
 
 	override function disconnectRequest(response:DisconnectResponse, args:DisconnectArguments) {
