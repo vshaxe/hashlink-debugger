@@ -16,9 +16,9 @@ cap:
   only for a very strong reason: an entry that does not fit is usually two rules, or carries history.
   `Why` is one sentence, omitted when the rule is obvious.
 - **Amend an existing entry before adding one**, and delete it when its code goes.
-- **Not here**: how a bug was found, what used to be broken, measurements, why a test sits in a given
-  directory, VM or compiler internals beyond what a rule needs. They go stale, and they cost every
-  session.
+- **Not here**: how a bug was found, what used to be broken, measurements, current default values, why
+  a test sits in a given directory, VM or compiler internals beyond what a rule needs. They go stale,
+  and they cost every session.
 
 ## Code style
 
@@ -179,10 +179,13 @@ v7 adds a build id, which matches a hot reloaded module to a `.hl`.
   `--port` replaces the default port.
 - `--node` runs `debugger/debugger.js` on Node instead of `debug.hl`, with the committed
   `hldebug-wrapper/lib/<os>/hldebug.node`.
+- `--adapter` runs the same tests through `HLAdapter`, driven by `tests/AdapterCli.hx`; it needs
+  `npm install` at the root. Both frontends share one expected output: fix a difference in the
+  frontend, never in the runner.
 
 ### The three configurations
 
-A change is tested only once all three are green:
+A change is tested only once all three are green, each without and with `--adapter`:
 
 | command | VM | `tests/unit/` | `tests/v2/` |
 | --- | --- | --- | --- |

@@ -1,6 +1,7 @@
 class RunCi {
 	static var MAX_TIME_PER_TEST : Float = 10;
 	static var useNode = false;
+	static var useAdapter = false;
 
 	static function main() {
 		var basePath = Sys.getCwd();
@@ -15,17 +16,21 @@ class RunCi {
 			case "--hl-ver": hlVer = args.shift();
 			case "--port": debuggerArgs = ["-port", args.shift()];
 			case "--node": useNode = true;
+			case "--adapter": useNode = useAdapter = true;
 			default:
 				log('[ERROR] unknown argument $a');
-				log("usage: hl RunCi.hl [--hl-ver <version>] [--hl <path to hl>] [--port <debug port>] [--node]");
+				log("usage: hl RunCi.hl [--hl-ver <version>] [--hl <path to hl>] [--port <debug port>] [--node | --adapter]");
 				Sys.exit(1);
 			}
 		}
 		// targeting an older VM requires compiling everything, debugger included, against it
 		var versionFlags = hlVer == null ? [] : ["-D", "hl-ver=" + hlVer];
 		var debuggerHL = sys.FileSystem.absolutePath(basePath + "../debugger/debug" + (hlVer == null ? "" : "-" + hlVer) + ".hl");
-		var debuggerNode = sys.FileSystem.absolutePath(basePath + "../debugger/debugger.js");
-		buildDebugger(basePath, useNode ? ["node_debug.hxml"] : getDebuggerHLArgs(basePath, debuggerHL, versionFlags));
+		var debuggerNode = sys.FileSystem.absolutePath(basePath + (useAdapter ? "AdapterCli.js" : "../debugger/debugger.js"));
+		if( useAdapter )
+			buildDebugger(basePath, ".", ["AdapterCli.hxml"]);
+		else
+			buildDebugger(basePath, "../debugger", useNode ? ["node_debug.hxml"] : getDebuggerHLArgs(basePath, debuggerHL, versionFlags));
 		var debuggerBin = useNode ? "node" : hlBin;
 		var debuggerFile = useNode ? debuggerNode : debuggerHL;
 		// the v2 gate follows the VM that will run the tests, which without --hl-ver is whatever is on PATH
@@ -141,8 +146,8 @@ class RunCi {
 		return args.concat(versionFlags).concat(["-hl", output]);
 	}
 
-	static function buildDebugger( basePath : String, args : Array<String> ) {
-		changeDirectory(sys.FileSystem.absolutePath(basePath + "../debugger"));
+	static function buildDebugger( basePath : String, dir : String, args : Array<String> ) {
+		changeDirectory(sys.FileSystem.absolutePath(basePath + dir));
 		trace("run haxe with " + args);
 		if( Sys.command("haxe", args) != 0 ) {
 			log('[ERROR] could not build the debugger');
@@ -171,7 +176,7 @@ class RunCi {
 	}
 
 	// the debugger prints CRLF on windows, and output.txt files have mixed line endings
-	// with --node, JS prints floats with up to 17 significant digits where HL prints 15
+	// on Node, JS prints floats with up to 17 significant digits where HL prints 15
 	static function normalize(str : String) {
 		str = StringTools.replace(str, "\r\n", "\n");
 		if( useNode ) {
