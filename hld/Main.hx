@@ -294,7 +294,7 @@ class Main {
 			}
 			var global = cmd == "global";
 			var v = if( Debugger.DEBUG ) dbg.getValue(expr, global) else try dbg.getValue(expr, global) catch( e : Dynamic ) {
-				Sys.println("Error " + e + haxe.CallStack.toString(haxe.CallStack.exceptionStack()));
+				Sys.println("Error " + e + (isCi ? "" : haxe.CallStack.toString(haxe.CallStack.exceptionStack())));
 				return true;
 			}
 			if( v == null ) {
@@ -324,7 +324,7 @@ class Main {
 		case "watch", "rwatch":
 			var expr = nextArg();
 			var v = if( Debugger.DEBUG ) dbg.getRef(expr) else try dbg.getRef(expr) catch( e : Dynamic ) {
-				Sys.println("Error " + e + haxe.CallStack.toString(haxe.CallStack.exceptionStack()));
+				Sys.println("Error " + e + (isCi ? "" : haxe.CallStack.toString(haxe.CallStack.exceptionStack())));
 				return true;
 			};
 			if( v == null ) {
@@ -338,7 +338,7 @@ class Main {
 			try {
 				dbg.watch(v, cmd == "rwatch");
 			} catch( e : Dynamic ) {
-				Sys.println("Error " + e + haxe.CallStack.toString(haxe.CallStack.exceptionStack()));
+				Sys.println("Error " + e + (isCi ? "" : haxe.CallStack.toString(haxe.CallStack.exceptionStack())));
 				return true;
 			}
 			Sys.println("Watching " + v.ptr.toString() + ":" + dbg.eval.typeStr(v.t) + " " + dbg.eval.valueStr(dbg.eval.fetch(v)));

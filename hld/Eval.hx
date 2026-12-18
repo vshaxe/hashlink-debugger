@@ -526,17 +526,18 @@ class Eval {
 			pushReg(r);
 		for( i in 0...fpuCount )
 			pushReg(NativeReg.XMM(i));
+		var argRegs = callRegs.slice(0, jit.isWinCall ? 4 : 6);
 		var regs = [];
 		for( v in vargs ) {
 			var isCpu = !isFloat(v.t);
 			var r : Null<NativeReg> = if( isCpu )
-				callRegs[nextCpu++]
+				nextCpu >= argRegs.length ? null : argRegs[nextCpu++]
 			else if( jit.isWinCall )
-				nextCpu >= callRegs.length ? null : NativeReg.XMM(nextCpu++)
+				nextCpu >= argRegs.length ? null : NativeReg.XMM(nextCpu++)
 			else
-				nextFpu >= callRegs.length ? null : NativeReg.XMM(nextFpu++);
+				nextFpu >= 8 ? null : NativeReg.XMM(nextFpu++);
 			if( r == null )
-				throw "TODO : stack arguments";
+				throw "Too many arguments: stack arguments unsupported";
 			regs.push(r);
 		}
 
