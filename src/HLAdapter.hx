@@ -482,7 +482,7 @@ class HLAdapter extends DebugSession {
 		threads = new Map();
 		for( t in dbg.getThreads() ) {
 			// skipped stopped thread with no stack (thread allocated for breaking on windows)
-			if( t == dbg.currentThread && t != dbg.mainThread && !dbg.hasStack() ) {
+			if( t == dbg.stoppedThread && t != dbg.currentThread ) {
 				debug("Skip thread "+t);
 				continue;
 			}
@@ -517,10 +517,8 @@ class HLAdapter extends DebugSession {
 			var tid = dbg.currentThread;
 			syncThreads();
 			beforeStop();
-			debug("Stopped (" + reason+ ") on " + tid);
-			if( tid != dbg.mainThread && !dbg.hasStack() ) {
-				tid = dbg.mainThread;
-				dbg.setCurrentThread(tid);
+			debug("Stopped (" + reason+ ") on " + dbg.stoppedThread);
+			if( tid != dbg.stoppedThread ) {
 				debug("Switch thread "+tid);
 			}
 			var ev = new StoppedEvent(reason, tid, exc);

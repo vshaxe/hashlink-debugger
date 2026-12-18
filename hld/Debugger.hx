@@ -511,19 +511,7 @@ class Debugger {
 	public function pause() {
 		if( !api.breakpoint() )
 			throw "Failed to break process";
-		var r = wait(false, false, true);
-		// if we have stopped on a not HL thread, let's switch on main thread
-		var found = false;
-		for( t in threads )
-			if( t.id == stoppedThread ) {
-				found = true;
-				break;
-			}
-		if( !found ) {
-			currentThread = mainThread;
-			prepareStack();
-		}
-		return r;
+		return wait(false, false, true);
 	}
 
 	function singleStep(tid,set=true) {
@@ -783,6 +771,11 @@ class Debugger {
 
 		readThreads();
 		prepareStack(cmd.r == Watchbreak);
+		// if we have stopped on a not HL thread, let's switch on main thread
+		if( (cmd.r == Breakpoint || cmd.r == Watchbreak) && !onSingleStep && mainThread > 0 && currentThread != mainThread && !hasStack() ) {
+			if( DEBUG ) trace("SWITCH THREAD " + currentThread + " -> " + mainThread);
+			setCurrentThread(mainThread);
+		}
 		eval.onBeforeBreak();
 
 		// if breakpoint has a condition, try to evaluate and do not actually break on false
