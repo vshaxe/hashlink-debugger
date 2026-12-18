@@ -200,7 +200,7 @@ class Main {
 			if( exc != null )
 				Sys.println("Exception: "+exc);
 		case Error:
-			Sys.println("*** an error has occured, paused ***");
+			Sys.println("*** an error has occurred, paused ***");
 		case Watchbreak:
 			var w = dbg.watchBreak;
 			Sys.println("Watch change " + w.ptr.toString() + ":" + dbg.eval.typeStr(w.t) + " = " + dbg.eval.valueStr(dbg.eval.fetch(w)) + " at "+frameStr(dbg.getStackFrame()));

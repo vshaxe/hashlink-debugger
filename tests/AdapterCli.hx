@@ -41,7 +41,7 @@ class AdapterCli extends HLAdapter {
 			frameId = 0;
 			switch( (body.text : String) ) {
 			case "Access Violation":
-				Sys.println("*** an error has occured, paused ***");
+				Sys.println("*** an error has occurred, paused ***");
 			case "Stack Overflow":
 				Sys.println("*** stack overflow, paused ***");
 			case exception:

@@ -441,9 +441,7 @@ class Eval {
 				else
 					throw "Missing argument";
 			}
-			if( Debugger.DEBUG || printEvalCall )
-				trace("EVAL "+hscript.Printer.toString(e));
-			return evalCall(vfun, vargs);
+			return evalCall(vfun, vargs, hscript.Printer.toString(e));
 		default:
 			throw "Unsupported expression `" + hscript.Printer.toString(e) + "`";
 		}
@@ -453,7 +451,9 @@ class Eval {
 		return t == HF32 || t == HF64;
 	}
 
-	function evalCall( vfun : Value, vargs : Array<Value> ) {
+	function evalCall( vfun : Value, vargs : Array<Value>, desc : String ) {
+		if( Debugger.DEBUG || printEvalCall )
+			trace("EVAL " + desc);
 		if( !jit.is64 )
 			throw "Can't call function in x32 mode : not implemented";
 		var tret = switch( vfun.t ) {
@@ -625,8 +625,8 @@ class Eval {
 		var hasError = nip != asmSize;
 		if( hasError ) {
 			if( Debugger.DEBUG || printEvalCall )
-				trace("EVAL Exception has occured");
-			throw "Exception has occured";
+				trace("EVAL Exception has occurred");
+			throw "Exception has occurred";
 		}
 		return convertVal(ptr, tret);
 	}
@@ -1855,9 +1855,7 @@ class Eval {
 				var f = readFieldAddress(v, "get_"+name);
 				switch( f ) {
 				case AMethod(obj, ptr, HFun(ft)) if( ft.args.length == 1 ):
-					if( Debugger.DEBUG || printEvalCall )
-						trace("EVAL "+valueStr(v)+".get_"+name+"()");
-					return AEvaled(evalCall(fetchAddr(f),[obj]));
+					return AEvaled(evalCall(fetchAddr(f), [obj], valueStr(v) + ".get_" + name + "()"));
 				default:
 				}
 			}
