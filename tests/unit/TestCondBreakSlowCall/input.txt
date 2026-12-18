@@ -1,6 +1,6 @@
 --ci
 test.hl
-"b Test.hx:16 getId()==2"
+"b Test.hx:16 getId()==1"
 "c 0.1"
 "p id"
 "p dt"

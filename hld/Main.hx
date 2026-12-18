@@ -246,9 +246,9 @@ class Main {
 			return false;
 		case "r", "run", "c", "continue":
 			var time = args.shift();
-			var timeout = time == null ? null : Std.parseFloat(time);
+			var end = time == null ? null : Sys.time() + Std.parseFloat(time);
 			while( true ) {
-				var r = dbg.run(timeout);
+				var r = dbg.run(end == null ? null : Math.max(0, end - Sys.time()));
 				if( r == Handled ) continue;
 				handleResult(r);
 				break;
