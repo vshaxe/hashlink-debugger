@@ -1,0 +1,26 @@
+> b Test.hx:28
+Breakpoint set line 28
+> r
+Thread paused Test.hx:28 ($Test::main)
+> p Test.ui8(200)
+201 : hl.UI8
+> p Test.ui16(50)
+50000 : hl.UI16
+> p Test.i64(3)
+12884901895 : hl.I64
+> p Test.single(5)
+2.5 : Single
+> p Test.isOdd(4)
+false : Bool
+> p b
+255 : hl.UI8
+> p w
+60000 : hl.UI16
+> p l
+8589934599 : hl.I64
+> p s
+1.5 : Single
+> p o
+true : Bool
+> r
+Process has exit

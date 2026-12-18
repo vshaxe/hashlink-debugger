@@ -1,0 +1,16 @@
+--ci
+test.hl
+"b Test.hx:28"
+r
+"p Test.ui8(200)"
+"p Test.ui16(50)"
+"p Test.i64(3)"
+"p Test.single(5)"
+"p Test.isOdd(4)"
+"p b"
+"p w"
+"p l"
+"p s"
+"p o"
+r
+q

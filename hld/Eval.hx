@@ -1400,7 +1400,9 @@ class Eval {
 			VInt(p.i64.low);
 		case HI64:
 			VInt64(haxe.Int64.make(p.i64.high,p.i64.low));
-		case HF64, HF32:
+		case HF32:
+			VFloat(haxe.io.FPHelper.i32ToFloat(p.i64.low));
+		case HF64:
 			VFloat(haxe.io.FPHelper.i64ToDouble(p.i64.low,p.i64.high));
 		case HBool:
 			VBool(p.toInt() & 0xFF != 0);
