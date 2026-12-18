@@ -249,6 +249,8 @@ class Main {
 			var end = time == null ? null : Sys.time() + Std.parseFloat(time);
 			while( true ) {
 				var r = dbg.run(end == null ? null : Math.max(0, end - Sys.time()));
+				if( r == Handled && end != null && Sys.time() >= end )
+					r = dbg.stoppedThread == null ? Timeout : Breakpoint;
 				if( r == Handled ) continue;
 				handleResult(r);
 				break;
