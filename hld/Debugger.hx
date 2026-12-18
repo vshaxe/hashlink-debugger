@@ -94,6 +94,7 @@ class Debugger {
 
 	var breakPoints : Array<{ fid : Int, pos : Int, codePos : Pointer, oldByte : Int, condition : String }>;
 	var nextStep(default,set): Pointer = Pointer.make(0,0);
+	var stepThread : Null<Int>;
 	var currentStack : Array<StackRawInfo>;
 	var watches : Array<WatchPoint>;
 	var threads : Map<Int,{ id : Int, stackTop : Pointer, exception : Pointer, ?exceptionStack: Array<StackRawInfo>, ?exceptionTrap: Pointer, ?breakContext: BreakContext, name : String }>;
@@ -528,6 +529,7 @@ class Debugger {
 	function singleStep(tid,set=true) {
 		var r = getReg(tid, EFlags).toInt();
 		if( set ) r |= 256 else r &= ~256;
+		stepThread = set ? tid : null;
 		if( DEBUG ) trace("SINGLESTEP "+set);
 		setReg(tid, EFlags, hld.Pointer.make(r,0));
 	}
@@ -654,6 +656,16 @@ class Debugger {
 			cmd = api.wait(timeout == null ? 1000 : Math.ceil(timeout * 1000));
 
 			if( cmd.r == Breakpoint && !onEvalCall && (jit.isCodePtr(nextStep) || onSingleStep) ) {
+				if( cmd.tid != stepThread ) {
+					var codePos = getCodePos(cmd.tid).offset(-1);
+					for( b in breakPoints )
+						if( b.codePos == codePos ) {
+							setReg(cmd.tid, Eip, codePos);
+							break;
+						}
+					api.resume(cmd.tid);
+					continue;
+				}
 				if( onSingleStep ) {
 					var codePos = getCodePos(cmd.tid).offset(-1);
 					for( b in breakPoints )

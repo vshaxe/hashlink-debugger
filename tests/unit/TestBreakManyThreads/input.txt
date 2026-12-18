@@ -1,0 +1,7 @@
+--ci
+test.hl
+"b Test.hx:5 x==-1"
+"b Test.hx:26"
+r
+"p total"
+q
