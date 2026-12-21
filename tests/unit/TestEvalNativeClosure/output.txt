@@ -1,0 +1,20 @@
+> b Test.hx:8
+Breakpoint set line 8
+> r
+Thread paused Test.hx:8 ($Test::compute)
+> p a
+4.5 : Float
+> p b
+12.5 : Float
+> p c
+17 : Float
+> p Test.sleep(0)
+null : Void
+> p a
+4.5 : Float
+> p b
+12.5 : Float
+> p c
+17 : Float
+> r
+Process has exit

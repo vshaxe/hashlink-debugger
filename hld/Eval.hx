@@ -569,8 +569,10 @@ class Eval {
 		}
 		// insert call asm
 		setReg(Eax, addr);
+		if( jit.isWinCall ) asmOut.addInt32(0x20EC8348); // sub rsp, 32
 		asmOut.addByte(0xFF); // call eax
 		asmOut.addByte(0xD0);
+		if( jit.isWinCall ) asmOut.addInt32(0x20C48348); // add rsp, 32
 		switch( tret ) {
 		case HF32, HF64:
 			pushReg(NativeReg.XMM(0));
