@@ -643,14 +643,13 @@ class Debugger {
 		while( true ) {
 			cmd = api.wait(timeout == null ? 1000 : Math.ceil(timeout * 1000));
 
-			if( cmd.r == Breakpoint && !onEvalCall && (jit.isCodePtr(nextStep) || onSingleStep) ) {
+			inline function isBreakpointHit( tid : Int ) {
+				var codePos = getCodePos(tid).offset(-1);
+				return Lambda.exists(breakPoints, b -> b.codePos == codePos);
+			}
+			if( cmd.r == Breakpoint && !onEvalCall && (jit.isCodePtr(nextStep) || onSingleStep) && (cmd.tid == stepThread || isBreakpointHit(cmd.tid)) ) {
 				if( cmd.tid != stepThread ) {
-					var codePos = getCodePos(cmd.tid).offset(-1);
-					for( b in breakPoints )
-						if( b.codePos == codePos ) {
-							setReg(cmd.tid, Eip, codePos);
-							break;
-						}
+					setReg(cmd.tid, Eip, getCodePos(cmd.tid).offset(-1));
 					api.resume(cmd.tid);
 					continue;
 				}
@@ -1575,7 +1574,7 @@ class Debugger {
 		if( !isPatchedAt(bp.codePos) )
 			setAsm(bp.codePos, bp.oldByte);
 		if( nextStep == bp.codePos ) {
-			singleStep(stoppedThread, false);
+			singleStep(stepThread, false);
 			nextStep = Pointer.make(0, 0);
 		}
 	}
