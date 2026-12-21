@@ -40,6 +40,9 @@ class AdapterCli extends HLAdapter {
 			threadId = body.threadId;
 			frameId = 0;
 			switch( (body.text : String) ) {
+			case _ if( body.reason == "data breakpoint" ):
+				var w = dbg.watchBreak;
+				Sys.println("Watch change " + dbg.eval.typeStr(w.t) + " = " + dbg.eval.valueStr(dbg.eval.fetch(w)) + " at " + getFrames()[0]);
 			case "Access Violation":
 				Sys.println("*** an error has occurred, paused ***");
 			case "Stack Overflow":
@@ -210,6 +213,10 @@ class AdapterCli extends HLAdapter {
 		case ["info", kind = "variables" | "locals"]:
 			var scope = request(scopesRequest, { frameId : frameId }).scopes[0];
 			printVariables(scope.variablesReference, " ", kind == "locals" ? dbg.getCurrentVars(true).length : 0);
+		case ["watch" | "rwatch", expr]:
+			var v = dbg.getRef(expr);
+			dbg.watch(v, args[0] == "rwatch");
+			Sys.println("Watching " + dbg.eval.typeStr(v.t) + " " + dbg.eval.valueStr(dbg.eval.fetch(v)));
 		case ["catch", mode]:
 			request(setExceptionBreakPointsRequest, { filters : mode == "throw" ? ["all"] : [] });
 		default:

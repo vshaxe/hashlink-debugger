@@ -1,0 +1,12 @@
+--ci
+test.hl
+"b Test.hx:17"
+r
+"rwatch p.x"
+"p p.getX()"
+"p p.getX()"
+"p k"
+r
+r
+r
+q

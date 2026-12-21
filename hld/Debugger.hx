@@ -472,6 +472,12 @@ class Debugger {
 		for( b in breakPoints )
 			if( b.oldByte >= 0 && b.codePos != nextStep && !isPatchedAt(b.codePos) )
 				setAsm(b.codePos, set ? INT3 : b.oldByte);
+		if( watches.length > 0 ) {
+			if( set )
+				syncDebugRegs();
+			else
+				setReg(currentThread, Dr7, Pointer.make(0, 0));
+		}
 	}
 
 	function close() {
@@ -719,7 +725,8 @@ class Debugger {
 				if( jit.isCodePtr(nextStep) ) {
 					setAsm(nextStep, INT3);
 					nextStep = Pointer.make(0, 0);
-				} else if( watches.length > 0 ) {
+				}
+				if( watches.length > 0 ) {
 
 					// check if we have a break on a watchpoint
 					var dr6 = api.readRegister(tid, Dr6);

@@ -203,7 +203,7 @@ class Main {
 			Sys.println("*** an error has occurred, paused ***");
 		case Watchbreak:
 			var w = dbg.watchBreak;
-			Sys.println("Watch change " + w.ptr.toString() + ":" + dbg.eval.typeStr(w.t) + " = " + dbg.eval.valueStr(dbg.eval.fetch(w)) + " at "+frameStr(dbg.getStackFrame()));
+			Sys.println("Watch change " + (isCi ? "" : w.ptr.toString() + ":") + dbg.eval.typeStr(w.t) + " = " + dbg.eval.valueStr(dbg.eval.fetch(w)) + " at "+frameStr(dbg.getStackFrame()));
 		case Timeout:
 			handleResult(dbg.pause());
 		case StackOverflow:
@@ -343,7 +343,7 @@ class Main {
 				Sys.println("Error " + e + (isCi ? "" : haxe.CallStack.toString(haxe.CallStack.exceptionStack())));
 				return true;
 			}
-			Sys.println("Watching " + v.ptr.toString() + ":" + dbg.eval.typeStr(v.t) + " " + dbg.eval.valueStr(dbg.eval.fetch(v)));
+			Sys.println("Watching " + (isCi ? "" : v.ptr.toString() + ":") + dbg.eval.typeStr(v.t) + " " + dbg.eval.valueStr(dbg.eval.fetch(v)));
 		case "unwatch":
 			var param = nextArg();
 			var count = 0;
