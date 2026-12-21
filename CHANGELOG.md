@@ -1,3 +1,8 @@
+## 2.0.5 (December 21, 2026)
+* added hldebug.allowEval as setting, also applied on attach
+* fixed some edge cases for eval calls, breakpoints and conditional breakpoints
+* improved display for Null types, bytes and Single values
+
 ## 2.0.4 (November 26, 2026)
 * fixed slow stops/exit on large programs
 * fixed map display missing brackets
