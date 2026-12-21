@@ -1374,7 +1374,10 @@ class Debugger {
 			offset += delta;
 		}
 		watches.push(w);
-		syncDebugRegs();
+		try syncDebugRegs() catch( e : Dynamic ) {
+			watches.remove(w);
+			throw e;
+		}
 		return w;
 	}
 
@@ -1403,12 +1406,14 @@ class Debugger {
 				dr7 |= ((w.forReadWrite ? 3 : 1) | (r.bits << 2)) << (16 + rid * 4);
 			}
 		}
-		api.writeRegister(currentThread, Dr7, Pointer.make(dr7, 0));
+		var ok = api.writeRegister(currentThread, Dr7, Pointer.make(dr7, 0));
 		for( w in watches )
 			for( r in w.regs )
-				api.writeRegister(currentThread, r.r, w.addr.ptr.offset(r.offset));
+				ok = api.writeRegister(currentThread, r.r, w.addr.ptr.offset(r.offset)) && ok;
 		if( wasPaused )
 			resume();
+		if( !ok )
+			throw "Failed to set debug registers";
 	}
 
 	function getCodePos(tid) {

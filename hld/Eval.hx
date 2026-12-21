@@ -617,12 +617,12 @@ class Eval {
 		// restore
 		api.write(callPos, prevAsm, asmSize);
 		api.flush(callPos, asmSize);
-		enableBreakpoints(true);
 		var ptr = api.readRegister(currentThread, eax);
 		var nip = api.readRegister(currentThread, Eip).sub(callPos);
 		api.writeRegister(currentThread, eax, prevEax);
 		api.writeRegister(currentThread, Eip, eip);
 		api.writeRegister(currentThread, Esp, prevEsp);
+		enableBreakpoints(true);
 		var hasError = nip != asmSize;
 		if( hasError ) {
 			if( Debugger.DEBUG || printEvalCall )
