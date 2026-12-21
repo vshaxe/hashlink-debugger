@@ -1,0 +1,18 @@
+> b Test.hx:17
+Breakpoint set line 17
+> r
+Thread paused Test.hx:17 ($Test::main)
+> rwatch p.x
+Watching Int 5
+> p p.getX()
+5 : Int
+> p p.getX()
+5 : Int
+> p k
+7 : Int
+> r
+Watch change Int = 5 at Test.hx:17 ($Test::main)
+> r
+Watch change Int = 5 at Test.hx:9 (Point::getX)
+> r
+Process has exit

@@ -21,12 +21,13 @@ class HLAdapter extends DebugSession {
 	public static var inst : HLAdapter;
 	public static var DEBUG = false;
 	public static var DEFAULT_PORT : Int = 6112;
-	public static var CONNECTION_TIMEOUT : Float = 2;
+	public static var CONNECTION_TIMEOUT : Float = 10;
 
 	var isSessionActive(default, set) : Bool;
 	var breakOnlyActive(default, set) : Bool;
 
 	var proc : ChildProcessObject;
+	var procExited : Bool;
 	var workspaceDirectory : String;
 	var classPath : Array<String>;
 
@@ -62,6 +63,7 @@ class HLAdapter extends DebugSession {
 		watchedPtrs = [];
 		inst = this;
 		shouldRun = false;
+		procExited = false;
 	}
 
 	function set_isSessionActive( b : Bool ) {
@@ -135,7 +137,7 @@ class HLAdapter extends DebugSession {
 			if( doDebug ) {
 				startDebug(args.program, port, function(msg) {
 					if( msg != null ) {
-						proc.kill();
+						proc.kill("SIGKILL");
 						dbg = null;
 						onError(msg);
 						return;
@@ -186,6 +188,7 @@ class HLAdapter extends DebugSession {
 		setClassPath(args.classPaths);
 		workspaceDirectory = formatDirPath(args.cwd);
 		Sys.setCwd(workspaceDirectory);
+		if( args.allowEval != null ) allowEvalGetters = args.allowEval;
 		startDebug(args.program,args.port, function(msg) {
 			if( msg != null ) {
 				errorMessageAndResponse(cast response, msg);
@@ -215,26 +218,37 @@ class HLAdapter extends DebugSession {
 		return null;
 	}
 
+	function sendOutput( msg : String, out : OutputEventCategory, ?file : String, ?path : String, ?line : Int ) {
+		var e = new OutputEvent(msg, out);
+		if( path != null ) {
+			e.body.source = {
+				name : file,
+				path : path,
+			}
+			e.body.line = line;
+			e.body.column = 0;
+		}
+		sendEvent(e);
+	}
+
 	static final r_trace = ~/^([A-Za-z0-9_.\/]+):([0-9]+): /;
 	static final r_call = ~/^Called from [^(]+\(([A-Za-z0-9_.\/\\:]+) line ([0-9]+)\)/;
 
-	function processLine( str : String, ?out : OutputEventCategory ) {
-		var e = new OutputEvent(str+"\n", out);
-		var reg = null;
-		if( r_trace.match(str) ) reg = r_trace else if( r_call.match(str) ) reg = r_call;
-		if( reg != null ) {
-			var file = reg.matched(1);
-			var path = getFilePath(file);
-			if( path != null ) {
-				e.body.source = {
-					name : file,
-					path : path,
-				}
-				e.body.line = Std.parseInt(reg.matched(2));
-				e.body.column = 0;
+	function processLines( lines : Array<String>, out : OutputEventCategory ) {
+		var plain = [];
+		for( str in lines ) {
+			var reg = null;
+			if( r_trace.match(str) ) reg = r_trace else if( r_call.match(str) ) reg = r_call;
+			var path = reg == null ? null : getFilePath(reg.matched(1));
+			if( path == null ) {
+				plain.push(str);
+				continue;
 			}
+			if( plain.length > 0 ) sendOutput(plain.join("\n") + "\n", out);
+			plain.resize(0);
+			sendOutput(str + "\n", out, reg.matched(1), path, Std.parseInt(reg.matched(2)));
 		}
-		sendEvent(e);
+		if( plain.length > 0 ) sendOutput(plain.join("\n") + "\n", out);
 	}
 
 	function launch( args : Arguments, response : LaunchResponse ) {
@@ -247,6 +261,9 @@ class HLAdapter extends DebugSession {
 
 		if( args.hotReload )
 			hlArgs.unshift("--hot-reload");
+
+		if( args.optimizeDebug )
+			hlArgs.unshift("--debug-opt");
 
 		if( args.profileSamples != null ) {
 			hlArgs.unshift(""+args.profileSamples);
@@ -277,7 +294,6 @@ class HLAdapter extends DebugSession {
 				hlArgs.push(w);
 			}
 		}
-		// ALLUSERSPROFILE required to spawn correctly on Windows, see vshaxe/hashlink-debugger#51.
 		var hlPath = (args.hl != null) ? args.hl : 'hl';
 		if(args.hl != null && js.Node.process.env.get('LIBHL_PATH') == null) {
 			js.Node.process.env.set('LIBHL_PATH', js.node.Path.dirname(args.hl));
@@ -288,25 +304,20 @@ class HLAdapter extends DebugSession {
 		proc.stdout.setEncoding('utf8');
 		var prev = "";
 		proc.stdout.on('data', function(buf) {
-			prev += (buf:Buffer).toString().split("\r\n").join("\n");
+			var text = (prev + (buf:Buffer).toString()).split("\r\n").join("\n");
 			// buffer might be sent incrementaly, only process until newline is sent
-			while( true ) {
-				var index = prev.indexOf("\n");
-				if( index < 0 ) break;
-				var str = prev.substr(0, index);
-				prev = prev.substr(index + 1);
-				processLine(str, Stdout);
-			}
+			var lines = text.split("\n");
+			prev = lines.pop();
+			if( lines.length > 0 ) processLines(lines, Stdout);
 			// remaining data ?, wait a little before sending -- if it's really a progressive trace
 			if( prev != "" ) {
 				var cur = prev;
-				var t = new haxe.Timer(200);
-				t.run = function() {
+				haxe.Timer.delay(function() {
 					if( prev == cur ) {
 						sendEvent(new OutputEvent(prev, Stdout));
 						prev = "";
 					}
-				};
+				}, 200);
 			}
 		} );
 		proc.stderr.setEncoding('utf8');
@@ -314,6 +325,7 @@ class HLAdapter extends DebugSession {
 			sendEvent(new OutputEvent(buf.toString(), OutputEventCategory.Stderr));
 		} );
 		proc.on('close', function(code) {
+			procExited = true;
 			var exitedEvent:ExitedEvent = {type:MessageType.Event, event:"exited", seq:0, body : { exitCode:code}};
 			debug("Exit code " + code);
 			sendEvent(exitedEvent);
@@ -328,6 +340,7 @@ class HLAdapter extends DebugSession {
 			}
 		});
 		proc.on('error', function(err) {
+			procExited = true;
 			if( err.message == "spawn hl ENOENT" )
 				errorMessageAndResponse(cast response, "Could not start 'hl' process, executable was not found in PATH.\nRestart VSCode or computer.");
 			else
@@ -344,13 +357,17 @@ class HLAdapter extends DebugSession {
 		// TODO : load & validate after run() -- save some precious time
 		debug("Load module " + program);
 		dbg.loadModule(sys.io.File.getBytes(program));
+		dbg.watchFile(program);
 
 		debug("Connecting to 127.0.0.1:" + port);
+		var connectStart = haxe.Timer.stamp();
+		var notified = false;
 		dbg.connectTries("127.0.0.1", port, CONNECTION_TIMEOUT, function(b) {
 			if( !b ) {
+				var reason = procExited ? "process has exited" : "no answer after " + Std.int(haxe.Timer.stamp() - connectStart) + "s";
 				// wait a bit (keep eventual HL error message)
 				haxe.Timer.delay(function() {
-					onError("Failed to connect on debug port");
+					onError("Failed to connect on debug port " + port + " (" + reason + ")");
 				},2000);
 				return;
 			}
@@ -373,9 +390,18 @@ class HLAdapter extends DebugSession {
 			}
 			dbg.eval.allowEvalGetters = allowEvalGetters;
 			dbg.eval.printEvalCall = DEBUG;
+			dbg.printHotReload = DEBUG;
 			syncThreads();
-			debug("Connected");
+			debug("Connected in " + Std.int((haxe.Timer.stamp() - connectStart) * 100) / 100 + "s");
 			onError(null);
+		}, function() {
+			if( procExited )
+				return false;
+			if( !notified && haxe.Timer.stamp() - connectStart > CONNECTION_TIMEOUT * 0.5 ) {
+				notified = true;
+				sendEvent(new OutputEvent("Waiting for HL to open debug port " + port + "...\n"));
+			}
+			return true;
 		});
 	}
 
@@ -419,17 +445,17 @@ class HLAdapter extends DebugSession {
 				field = "new";
 			return clName.join(".") + "." + field;
 		}
-		return "<local function>";
+		return f.localName != null ? f.localName : "<local function>";
 	}
 
 	function run() {
 		if( dbg == null )
 			return true;
-		dbg.customTimeout = 0;
+		var timeout = 0.;
 		var ret = false;
 		var count = 0;
 		while( true ) {
-			var msg = dbg.run();
+			var msg = dbg.run(timeout);
 			handleWait(msg);
 			switch( msg ) {
 			case Timeout:
@@ -439,7 +465,7 @@ class HLAdapter extends DebugSession {
 				break;
 			case Handled, SingleStep:
 				// wait a bit (prevent locking the process until next tick when many events are pending)
-				dbg.customTimeout = 0.1;
+				timeout = 0.1;
 				// prevent small loop with conditional breakpoint locking the adapter process
 				count++;
 				if( count > 100 ) {
@@ -448,8 +474,6 @@ class HLAdapter extends DebugSession {
 				}
 			}
 		}
-		if( dbg != null )
-			dbg.customTimeout = null;
 		return ret;
 	}
 
@@ -458,7 +482,7 @@ class HLAdapter extends DebugSession {
 		threads = new Map();
 		for( t in dbg.getThreads() ) {
 			// skipped stopped thread with no stack (thread allocated for breaking on windows)
-			if( t == dbg.currentThread && t != dbg.mainThread && !dbg.hasStack() ) {
+			if( t == dbg.stoppedThread && t != dbg.currentThread ) {
 				debug("Skip thread "+t);
 				continue;
 			}
@@ -478,37 +502,9 @@ class HLAdapter extends DebugSession {
 		switch( msg ) {
 		case Breakpoint, Watchbreak:
 			//debug("Thread " + dbg.currentThread + " paused " + frameStr(dbg.getStackFrame()));
-			var exc = dbg.getException();
-			var str = null;
-			if( exc != null ) {
-				switch( exc.t ) {
-				case HObj({ name:"haxe.ValueException" }):
-					try {
-						exc = dbg.eval.readField(exc, "value");
-					} catch(e) {
-						debug("Error extracting ValueException value: " + e.message);
-					}
-				default:
-				}
-				switch( exc.t ) {
-				case HObj({ name:"SysError" }):
-					try {
-						switch( dbg.eval.readField(exc, "msg").v ) {
-						case VString(str, _):
-							exc = { v: VString("SysError: " + str, hld.Pointer.make(0,0)), t: HVoid };
-						default:
-						};
-					} catch(e) {
-						debug("Error extracting SysError value: " + e.message);
-					}
-				default:
-				}
-				str = switch( exc.v ) {
-				case VString(str, _): str;
-				default: dbg.eval.valueStr(exc);
-				};
-				debug("Exception: " + str);
-			}
+			var exc = dbg.getExceptionText();
+			if( exc != null )
+				debug("Exception: " + exc);
 
 			var reason = if( msg == Watchbreak )
 				"data breakpoint"
@@ -521,13 +517,11 @@ class HLAdapter extends DebugSession {
 			var tid = dbg.currentThread;
 			syncThreads();
 			beforeStop();
-			debug("Stopped (" + reason+ ") on " + tid);
-			if( tid != dbg.mainThread && !dbg.hasStack() ) {
-				tid = dbg.mainThread;
-				dbg.setCurrentThread(tid);
+			debug("Stopped (" + reason+ ") on " + dbg.stoppedThread);
+			if( tid != dbg.stoppedThread ) {
 				debug("Switch thread "+tid);
 			}
-			var ev = new StoppedEvent(reason, tid, str);
+			var ev = new StoppedEvent(reason, tid, exc);
 			ev.allThreadsStopped = true;
 			sendEvent(ev);
 		case Error, StackOverflow:
@@ -657,18 +651,22 @@ class HLAdapter extends DebugSession {
 		response.body = {
 			stackFrames : [for( i in 0...count ) {
 				var f = bt[start + i];
-				var file = getFilePath(f.file);
-				{
-					id : start + i,
-					name : stackStr(f),
-					source : {
-						name : f.file.split("/").pop(),
-						path : file == null ? js.Lib.undefined : (isWindows ? file.split("/").join("\\") : file),
-						sourceReference : file == null ? allocValue(VUnkownFile(f.file)) : 0,
-					},
-					line : f.line,
-					column : 1
-				};
+				if( f.file == hld.Debugger.NATIVE_FRAME ) {
+					{ id : start + i, name : f.file, line : 0, column : 0 }
+				} else {
+					var file = getFilePath(f.file);
+					{
+						id : start + i,
+						name : stackStr(f),
+						source : {
+							name : f.file.split("/").pop(),
+							path : file == null ? js.Lib.undefined : (isWindows ? file.split("/").join("\\") : file),
+							sourceReference : file == null ? allocValue(VUnkownFile(f.file)) : 0,
+						},
+						line : f.line,
+						column : 1
+					};
+				}
 			}],
 			totalFrames : bt.length,
 		};
@@ -761,7 +759,7 @@ class HLAdapter extends DebugSession {
 	function makeVar( name : String, value : hld.Value, ?evalName : String ) : vscode.debugProtocol.DebugProtocol.Variable {
 		if( value == null )
 			return { name : name, value : "Unknown variable", variablesReference : 0 };
-		var tstr = dbg.eval.typeStr(value.t);
+		var tstr = dbg.eval.valueTypeStr(value);
 		var pstr = switch( value.hint ) {
 			case HPointer:
 				var p = @:privateAccess dbg.eval.getPtr(value);
@@ -783,14 +781,8 @@ class HLAdapter extends DebugSession {
 		case VArray(_, len, _, _), VMap(_, len, _, _):
 			var str = dbg.eval.valueStr(value);
 			return { name : name, type : tstr, value : str + pstr, evaluateName : evalName ?? "#" + str, variablesReference : len == 0 ? 0 : allocValue(VValue(value, evalName)), indexedVariables : len };
-		case VBytes(len, _):
-			switch( value.hint ) {
-			case HReadBytes(t, _):
-				var str = dbg.eval.valueStr(value);
-				return { name : name, type : dbg.eval.typeStr(t), value : str, evaluateName : evalName ?? "#" + str, variablesReference : 0 };
-			default:
-			}
-			var str = tstr+":"+len;
+		case VBytes(len, _) if( len >= 0 && !value.hint.match(HReadBytes(_)) ):
+			var str = dbg.eval.valueStr(value);
 			return { name : name, type : tstr, value : str + pstr, evaluateName : evalName ?? "#" + str, variablesReference : allocValue(VValue(value, evalName)), indexedVariables : (len+15)>>4 };
 		case VClosure(f,context,_):
 			var str = dbg.eval.funStr(f, value.hint == HPointer);
@@ -991,7 +983,7 @@ class HLAdapter extends DebugSession {
 
 	override function pauseRequest(response:PauseResponse, args:PauseArguments):Void {
 		debug("Pause request");
-		if( dbg.stoppedThread != null ) {
+		if( !shouldRun && dbg.stoppedThread != null ) {
 			// already paused, stop all threads
 			sendResponse(response);
 			for( tid in threads.keys() ) {
@@ -1003,15 +995,16 @@ class HLAdapter extends DebugSession {
 			return;
 		}
 		isPause = true;
+		shouldRun = false;
 		sendResponse(response);
-		safe(() -> handleWait(dbg.pause()));
+		safe(() -> handleWait(dbg.stoppedThread != null ? Breakpoint : dbg.pause()));
 	}
 
 	override function disconnectRequest(response:DisconnectResponse, args:DisconnectArguments) {
 		debug("Disconnect request");
-		if( proc != null ) proc.kill();
+		if( proc != null ) proc.kill("SIGKILL");
 		sendResponse(response);
-		if( dbg.stoppedThread != null ) {
+		if( dbg != null && dbg.stoppedThread != null ) {
 			var ev = new ContinuedEvent(dbg.stoppedThread, true);
 			sendEvent(ev);
 		}
@@ -1285,13 +1278,15 @@ class HLAdapter extends DebugSession {
 					var port : Int;
 					if( param != null && (port = Std.parseInt(param)) != 0 )
 						HLAdapter.DEFAULT_PORT = port;
-					paramError("--defaultPort requires int value (port number)");
+					else
+						paramError("--defaultPort requires int value (port number)");
 				case "--connectionTimeout":
 					param = args.shift();
 					var timeout : Float;
 					if( param != null && (timeout = Std.parseFloat(param)) != 0 )
 						HLAdapter.CONNECTION_TIMEOUT = timeout;
-					paramError("--connectionTimeout requires float value (seconds)");
+					else
+						paramError("--connectionTimeout requires float value (seconds)");
 				default:
 					paramError("Unsupported parameter " + param);
 			}

@@ -1,0 +1,9 @@
+-lib vscode-debugadapter
+-lib format
+-lib hscript
+-cp .
+-cp ..
+-cp ../src
+-D js-es=6
+-js AdapterCli.js
+-main AdapterCli

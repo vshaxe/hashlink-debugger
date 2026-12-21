@@ -1,0 +1,5 @@
+> b Test.hx:9 count==-1
+Breakpoint set line 9, cond: count==-1
+> c 1
+Thread paused Test.hx:9 ($Test::tick)
+> q

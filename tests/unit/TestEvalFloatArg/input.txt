@@ -1,0 +1,15 @@
+--ci
+test.hl
+"b Test.hx:15"
+r
+"p half(5)"
+"p half(x)"
+"p x"
+"p y"
+"p n"
+clear
+"b Test.hx:17"
+r
+"p sum"
+r
+q

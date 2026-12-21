@@ -27,6 +27,7 @@ enum abstract NativeReg(Int) from Int {
 enum VarAddress {
 	ANone;
 	AUndef( t : HLType );
+	AOverwritten( t : HLType );
 	AAddr( ptr : Pointer, t : HLType );
 	AMethod( v : Value, ptr : Pointer, t : HLType );
 	AEvaled( v : Value );
@@ -34,12 +35,14 @@ enum VarAddress {
 	ANative( v : NativeReg, t : HLType );
 }
 
+typedef VarRecord = { id : Int, start : Int, end : Int, reg : Int };
+
 class Eval {
 
 	var align : Align;
 	var api : Api;
 	var jit : JitInfo;
-	var module : Module;
+	var module(get, never) : Module;
 	var sizeofVArray : Int;
 	var parser : hscript.Parser;
 
@@ -49,10 +52,21 @@ class Eval {
 	var codePos : Int;
 	var nativeCodePos : Int;
 	var ebp : Pointer;
+	var frameChildren : Array<Debugger.StackRawInfo>;
+	var savedRegs : Map<Int, Map<Int,Int>>;
+	var varRecords : Map<Int, Array<VarRecord>>;
+	var opOffsets : Map<Int, Array<Int>>;
 	var guidNames : Int64Map<String>;
+	var typesByAddr : Int64Map<HLType>;
+	var typesModules : Int;
 
+	public static inline var TRAMPOLINE_FIDX = -1;
+
+	public var breakRegs : Null<Array<Pointer>>;
+	public var nativeBreak : Bool;
 	public var maxArrLength : Int = 10;
 	public var maxBytesLength : Int = 128;
+	public var maxUnknownBytesLength : Int = 16;
 	public var globalContext = false;
 	public var currentThread : Int;
 	public var allowEvalGetters = true;
@@ -60,15 +74,14 @@ class Eval {
 
 	static var HASH_PREFIX = "$_h$";
 
-	public function new(module,api,jit) {
-		this.module = module;
+	public function new(api,jit) {
 		this.api = api;
 		this.jit = jit;
 		this.align = jit.align;
 		parser = new hscript.Parser();
 		parser.identChars += "$";
 		sizeofVArray = align.ptr * 2 + align.typeSize(HI32) * 2;
-		for( t in module.code.types )
+		for( t in jit.modules[0].module.code.types )
 			switch( t ) {
 			case HObj(o):
 				switch( o.name ) {
@@ -80,11 +93,16 @@ class Eval {
 			}
 	}
 
-	public function setContext( funIndex : Int, codePos : Int, nativeCodePos : Int, ebp : Pointer ) {
+	inline function get_module() {
+		return jit.getModule(funIndex);
+	}
+
+	public function setContext( funIndex : Int, codePos : Int, nativeCodePos : Int, ebp : Pointer, ?children : Array<Debugger.StackRawInfo> ) {
 		this.funIndex = funIndex;
 		this.codePos = codePos;
 		this.nativeCodePos = nativeCodePos;
 		this.ebp = ebp;
+		this.frameChildren = children;
 	}
 
 	public function onBeforeBreak() {
@@ -205,7 +223,89 @@ class Eval {
 	}
 
 	function readNatReg( r : NativeReg ) : Pointer {
+		if( breakRegs != null )
+			return breakRegs[r.toInt()];
 		return api.readRegister(currentThread, r.isFpu() ? hld.Api.Register.makeFpu(r.toInt() - 16) : hld.Api.Register.makeCpu(r.toInt()));
+	}
+
+	function getSavedRegs( fidx : Int ) : Map<Int,Int> {
+		if( savedRegs == null ) savedRegs = new Map();
+		var regs = savedRegs.get(fidx);
+		if( regs != null )
+			return regs;
+		regs = new Map();
+		savedRegs.set(fidx, regs);
+		if( fidx == TRAMPOLINE_FIDX ) {
+			var b = jit.trampoline;
+			if( b != null )
+				for( i => r in b.regs )
+					regs.set(r.toInt(), b.regsOffset + i * align.ptr);
+			return regs;
+		}
+		var vars = jit.getFunctionVars(fidx);
+		if( vars == null )
+			return regs;
+		for( i in 0...vars.length >> 4 ) {
+			var p = i << 4;
+			if( vars.getInt32(p) >= 0 )
+				continue;
+			var r = nativeRegIndex(vars.getInt32(p + 12));
+			if( r >= 0 ) regs.set(r, vars.getInt32(p + 4));
+		}
+		return regs;
+	}
+
+	function getVarRecords( fidx : Int ) : Array<VarRecord> {
+		if( varRecords == null ) varRecords = new Map();
+		var recs = varRecords.get(fidx);
+		if( recs != null )
+			return recs;
+		recs = [];
+		varRecords.set(fidx, recs);
+		var vars = jit.getFunctionVars(fidx);
+		if( vars == null )
+			return recs;
+		for( i in 0...vars.length >> 4 ) {
+			var p = i << 4;
+			var id = vars.getInt32(p);
+			if( id < 0 ) continue;
+			recs.push({ id : id, start : vars.getInt32(p + 4), end : vars.getInt32(p + 8), reg : vars.getInt32(p + 12) });
+		}
+		return recs;
+	}
+
+	function isDirectCallee( c : Debugger.StackRawInfo, callerEbp : Null<Pointer> ) : Bool {
+		if( c.ebp == null || callerEbp == null )
+			return false;
+		var base = c.ebp;
+		if( c.fidx == TRAMPOLINE_FIDX ) {
+			var b = jit.trampoline;
+			if( b == null )
+				return false;
+			base = base.offset(b.rbpOffset);
+		}
+		var buf = new Buffer(align.ptr);
+		if( !api.read(base, buf, align.ptr) )
+			return false;
+		return buf.getPointer(0, align) == callerEbp;
+	}
+
+	function readNativeRegAddress( r : NativeReg, t : HLType ) : VarAddress {
+		if( frameChildren != null && frameChildren.length > 0 ) {
+			var callerEbp = ebp;
+			for( c in frameChildren ) {
+				if( !isDirectCallee(c, callerEbp) )
+					return AOverwritten(t);
+				var offset = getSavedRegs(c.fidx).get(r.toInt());
+				if( offset == null ) {
+					if( c.fidx == TRAMPOLINE_FIDX ) return AOverwritten(t);
+					callerEbp = c.ebp;
+					continue;
+				}
+				return AAddr(c.ebp.offset(offset), t);
+			}
+		}
+		return nativeBreak ? AOverwritten(t) : ANative(r, t);
 	}
 
 	function evalExpr( e : hscript.Expr ) : Value {
@@ -232,10 +332,7 @@ class Eval {
 				return i < 0 || i >= len ? { v : VUndef, t : t } : read(i);
 			case VBytes(len, read, _):
 				var i = toInt(i);
-				return i < 0 || i >= len ? { v : VUndef, t : HUi8 } : { v : VInt(read(i)), t : HUi8 };
-			case VString(_, p) if( v.t.match(HBytes) ):
-				var i = toInt(i);
-				return i < 0 ? { v : VUndef, t : HUi8 } : { v : VInt(readByte(p.offset(i))), t : HUi8 };
+				return i < 0 || (len >= 0 && i >= len) ? { v : VUndef, t : HUi8 } : { v : VInt(read(i)), t : HUi8 };
 			default:
 			}
 			throw "Can't access " + valueStr(v) + "[" + valueStr(i) + "]";
@@ -344,9 +441,7 @@ class Eval {
 				else
 					throw "Missing argument";
 			}
-			if( Debugger.DEBUG || printEvalCall )
-				trace("EVAL "+hscript.Printer.toString(e));
-			return evalCall(vfun, vargs);
+			return evalCall(vfun, vargs, hscript.Printer.toString(e));
 		default:
 			throw "Unsupported expression `" + hscript.Printer.toString(e) + "`";
 		}
@@ -356,7 +451,9 @@ class Eval {
 		return t == HF32 || t == HF64;
 	}
 
-	function evalCall( vfun : Value, vargs : Array<Value> ) {
+	function evalCall( vfun : Value, vargs : Array<Value>, desc : String ) {
+		if( Debugger.DEBUG || printEvalCall )
+			trace("EVAL " + desc);
 		if( !jit.is64 )
 			throw "Can't call function in x32 mode : not implemented";
 		var tret = switch( vfun.t ) {
@@ -377,9 +474,10 @@ class Eval {
 
 		function pushReg(r:NativeReg) {
 			if( r.isFpu() ) {
-				asmOut.addInt32(0x10EC8348); // sub rsp, 16
+				asmOut.addInt32(0x08EC8348); // sub rsp, 8
 				// movsd [rsp], xmm?
 				asmOut.addByte(0xF2);
+				if( r.toInt() >= 24 ) asmOut.addByte(0x44);
 				asmOut.addByte(0x0F);
 				asmOut.addByte(0x11);
 				asmOut.addByte(0x04 + (r.toInt() & 7) * 8);
@@ -394,12 +492,12 @@ class Eval {
 			if( r.isFpu() ) {
 				// movsd xmm?, [rsp]
 				asmOut.addByte(0xF2);
+				if( r.toInt() >= 24 ) asmOut.addByte(0x44);
 				asmOut.addByte(0x0F);
 				asmOut.addByte(0x10);
 				asmOut.addByte(0x04 + (r.toInt() & 7) * 8);
 				asmOut.addByte(0x24);
-				// add rsp, 16
-				asmOut.addInt32(0x10C48348); // add rsp, 16
+				asmOut.addInt32(0x08C48348); // add rsp, 8
 				return;
 			}
 			if( r.is64() ) asmOut.addByte(0x41);
@@ -423,21 +521,23 @@ class Eval {
 		var nextCpu = 0, nextFpu = 0;
 		// Save all SCRATCH_REGS because we might be in the middle of a function
 		var callRegs = jit.isWinCall ? [Ecx, Edx, R8, R9, R10, R11] : [Edi, Esi, Edx, Ecx, R8, R9, R10, R11];
-		for( i => r in callRegs ) {
+		var fpuCount = jit.isWinCall ? 6 : 16;
+		for( r in callRegs )
 			pushReg(r);
+		for( i in 0...fpuCount )
 			pushReg(NativeReg.XMM(i));
-		}
+		var argRegs = callRegs.slice(0, jit.isWinCall ? 4 : 6);
 		var regs = [];
 		for( v in vargs ) {
 			var isCpu = !isFloat(v.t);
 			var r : Null<NativeReg> = if( isCpu )
-				callRegs[nextCpu++]
+				nextCpu >= argRegs.length ? null : argRegs[nextCpu++]
 			else if( jit.isWinCall )
-				nextCpu >= callRegs.length ? null : NativeReg.XMM(nextCpu++)
+				nextCpu >= argRegs.length ? null : NativeReg.XMM(nextCpu++)
 			else
-				nextFpu >= callRegs.length ? null : NativeReg.XMM(nextFpu++);
+				nextFpu >= 8 ? null : NativeReg.XMM(nextFpu++);
 			if( r == null )
-				throw "TODO : stack arguments";
+				throw "Too many arguments: stack arguments unsupported";
 			regs.push(r);
 		}
 
@@ -469,46 +569,40 @@ class Eval {
 		}
 		// insert call asm
 		setReg(Eax, addr);
+		if( jit.isWinCall ) asmOut.addInt32(0x20EC8348); // sub rsp, 32
 		asmOut.addByte(0xFF); // call eax
 		asmOut.addByte(0xD0);
+		if( jit.isWinCall ) asmOut.addInt32(0x20C48348); // add rsp, 32
 		switch( tret ) {
-		case HF32:
-			asmOut.addInt32(0x10EC8348); // sub rsp, 16
-			// movss [rsp], xmm0
-			asmOut.addInt32(0x04110FF3);
-			asmOut.addByte(0x24);
+		case HF32, HF64:
+			pushReg(NativeReg.XMM(0));
 			popReg(Eax);
-			asmOut.addInt32(0x08C48348); // add rsp, 8
-		case HF64:
-			asmOut.addInt32(0x10EC8348); // sub rsp, 16
-			// movsd [rsp], xmm0
-			asmOut.addInt32(0x04110FF2);
-			asmOut.addByte(0x24);
-			popReg(Eax);
-			asmOut.addInt32(0x08C48348); // add rsp, 8
 		default:
 			// use RAX
 		}
-		for( i in 0...callRegs.length ) {
-			var i = callRegs.length - 1 - i;
-			popReg(NativeReg.XMM(i));
-			popReg(callRegs[i]);
-		}
+		for( i in 0...fpuCount )
+			popReg(NativeReg.XMM(fpuCount - 1 - i));
+		for( i in 0...callRegs.length )
+			popReg(callRegs[callRegs.length - 1 - i]);
 		asmOut.addByte(0xCC); // break
 		// patch the code
 		var asmOut = asmOut.getBytes();
 		var asmSize = asmOut.length;
 		if( Debugger.DEBUG )
 			trace("ASM Eval code ["+asmSize+"] = "+asmOut.toHex());
+		// the call might run the code after eip, use the entry point which has already run
+		var main = jit.modules[0].module;
+		var callPos = jit.getFunctionPos(main.getFunctionIndex(main.code.entryPoint));
+		enableBreakpoints(false);
 		var prevAsm = new Buffer(asmSize);
-		if( !api.read(eip, prevAsm, asmSize) )
+		if( !api.read(callPos, prevAsm, asmSize) )
 			throw "assert";
 		var buffer = new Buffer(asmSize);
 		for( i in 0...asmSize )
 			buffer.setUI8(i, asmOut.get(i));
-		if( !api.write(eip, buffer, asmSize) )
+		if( !api.write(callPos, buffer, asmSize) )
 			throw "assert";
-		api.flush(eip, asmSize);
+		api.flush(callPos, asmSize);
 		var isSingleStep = (api.readRegister(currentThread, EFlags).toInt() & 256) == 256;
 		if( isSingleStep )
 			setSingleStep(currentThread, false);
@@ -517,28 +611,34 @@ class Eval {
 		stackValue = stackValue.offset(-0xFF);
 		stackValue = stackValue.offset((-stackValue.toInt() & 0xFF));
 		api.writeRegister(currentThread, Esp, stackValue);
+		api.writeRegister(currentThread, Eip, callPos);
 		// run
 		resumeDebug();
 		if( isSingleStep )
 			setSingleStep(currentThread, true);
 		// restore
-		api.write(eip, prevAsm, asmSize);
-		api.flush(eip, asmSize);
+		api.write(callPos, prevAsm, asmSize);
+		api.flush(callPos, asmSize);
 		var ptr = api.readRegister(currentThread, eax);
-		var nip = api.readRegister(currentThread, Eip).sub(eip);
+		var nip = api.readRegister(currentThread, Eip).sub(callPos);
 		api.writeRegister(currentThread, eax, prevEax);
 		api.writeRegister(currentThread, Eip, eip);
 		api.writeRegister(currentThread, Esp, prevEsp);
+		enableBreakpoints(true);
 		var hasError = nip != asmSize;
 		if( hasError ) {
 			if( Debugger.DEBUG || printEvalCall )
-				trace("EVAL Exception has occured");
-			throw "Exception has occured";
+				trace("EVAL Exception has occurred");
+			throw "Exception has occurred";
 		}
 		return convertVal(ptr, tret);
 	}
 
 	public dynamic function resumeDebug() {
+		throw "Not implemented";
+	}
+
+	public dynamic function enableBreakpoints( set : Bool ) {
 		throw "Not implemented";
 	}
 
@@ -749,14 +849,19 @@ class Eval {
 		// locals
 		var loc = module.getGraph(funIndex).getLocal(name, codePos);
 		if( loc != null && !globalContext ) {
-			var v = readRegAddress(loc.rid);
+			var v = readRegAddress(loc.rid, loc);
 			if( loc.index != null ) {
 				switch( v ) {
 				case AUndef(_):
 					return AUndef(loc.t);
+				case AOverwritten(_):
+					return AOverwritten(loc.t);
 				case AAddr(ptr, t):
 					var ptr = readPointer(ptr);
-					return AAddr(ptr.offset(module.getEnumProto(loc.container)[0].params[loc.index].offset), loc.t);
+					return AAddr(ptr.offset(jit.getProtoModule(loc.container).getEnumProto(loc.container)[0].params[loc.index].offset), loc.t);
+				case ANative(r, t):
+					var ptr = readNatReg(r);
+					return AAddr(ptr.offset(jit.getProtoModule(loc.container).getEnumProto(loc.container)[0].params[loc.index].offset), loc.t);
 				default:
 					throw "assert";
 				}
@@ -852,7 +957,7 @@ class Eval {
 	}
 
 	function getGlobalAddress( path : Array<String> ) : VarAddress {
-		var g = module.resolveGlobal(path);
+		var g = jit.lastModule.resolveGlobal(path);
 		if( g == null )
 			return ANone;
 		var addr = AAddr(jit.globals.offset(g.offset), g.type);
@@ -875,16 +980,26 @@ class Eval {
 		return s;
 	}
 
-	public function typeStr( t : HLType ) {
+	public function typeStr( t : HLType, depth = 0 ) {
 		switch( t ) {
+		case HVirtual(fields) if( fields.length > 0 && depth < 3 ):
+			return "{ " + [for( f in fields ) f.name + " : " + typeStr(f.t, depth + 1)].join(", ") + " }";
 		case HDynObj, HVirtual(_):
 			return "{...}";
 		case HAbstract(name):
 			return "#"+name;
 		case HNull(t):
-			return typeStr(t);
+			return "Null<" + typeStr(t, depth) + ">";
 		default:
-			return t.toString();
+			var s = t.toString();
+			return s == null || s == "" ? "<" + Type.enumConstructor(t) + ">" : s;
+		}
+	}
+
+	public function valueTypeStr( v : Value ) {
+		return switch( [v.v, v.hint] ) {
+		case [VBytes(_), HReadBytes(t, _)]: typeStr(t);
+		default: typeStr(v.t);
 		}
 	}
 
@@ -894,6 +1009,7 @@ class Eval {
 		maxStringRec--;
 		var str = switch( v.v ) {
 		case VUndef: "undef"; // null read / outside bounds
+		case VOverwritten: "overwritten";
 		case VNull: "null";
 		case VInt(i):
 			switch( v.hint ) {
@@ -901,12 +1017,12 @@ class Eval {
 			case HBin: Value.intStr(i, 2);
 			case HGuid: Value.int64GuidStr(i);
 			case HEnumFlags(t):
-				var eproto = module.resolveEnum(t);
+				var eproto = jit.lastModule.resolveEnum(t);
 				if( eproto == null )
 					throw "Can't resolve enum " + t;
 				Value.intEnumFlags(i, eproto);
 			case HEnumIndex(t):
-				var eproto = module.resolveEnum(t);
+				var eproto = jit.lastModule.resolveEnum(t);
 				if( eproto == null )
 					throw "Can't resolve enum " + t;
 				Value.intEnumIndex(i, eproto);
@@ -950,12 +1066,9 @@ class Eval {
 			case HObj(p), HStruct(p): p.name.split(".").pop(); // short form (no package)
 			default: typeStr(v.t);
 			}
-		case VString(s,p):
-			switch( [v.t, v.hint] ) {
-			case [HBytes, HReadBytes(t, pos)]:
-				var pos = toInt(eval(pos));
-				valueStr(readBytesAt(-1, i -> readByte(p.offset(i)), t, pos));
-			case [_, HNoEscape]:
+		case VString(s,_):
+			switch( v.hint ) {
+			case HNoEscape:
 				"\"" + s + "\"";
 			default:
 				"\"" + escape(s) + "\"";
@@ -986,14 +1099,20 @@ class Eval {
 				var pos = toInt(eval(pos));
 				valueStr(readBytesAt(length, read, t, pos));
 			default:
-				var blen = length < maxBytesLength ? length : maxBytesLength;
+				var blen = length < 0 ? maxUnknownBytesLength : (length < maxBytesLength ? length : maxBytesLength);
 				var bytes = haxe.io.Bytes.alloc(blen);
-				for( i in 0...blen )
-					bytes.set(i, read(i));
-				var str = length+":0x" + bytes.toHex().toUpperCase();
-				if( length > maxBytesLength )
-					str += "...";
-				str;
+				var count = 0;
+				while( count < blen ) {
+					var b : Null<Int> = if( length < 0 && count > 0 ) try read(count) catch( e : Dynamic ) null else read(count);
+					if( b == null ) break;
+					bytes.set(count, b);
+					count++;
+				}
+				var hex = bytes.sub(0,count).toHex().toUpperCase();
+				if( length < 0 )
+					"0x" + hex + "...";
+				else
+					length + ":0x" + hex + (length > maxBytesLength ? "..." : "");
 			}
 		case VMap(_, 0, _):
 			"{}";
@@ -1002,9 +1121,9 @@ class Eval {
 			var content = [for( i in 0...max ) { var k = readKey(i); valueStr(k,maxStringRec) + "=>" + valueStr(readValue(i),maxStringRec); }];
 			if( max != nkeys ) {
 				content.push("...");
-				content.toString() + ":" + nkeys;
+				"[" + content.join(",") + "]:" + nkeys;
 			} else
-				content.toString();
+				"[" + content.join(",") + "]";
 		case VMapPair(key, value):
 			valueStr(key, maxStringRec) + "=>" + valueStr(value, maxStringRec);
 		case VType(t):
@@ -1014,8 +1133,8 @@ class Eval {
 				c
 			else
 				c + "(" + [for( v in values ) valueStr(v,maxStringRec)].join(", ") + ")";
-		case VInlined(_):
-			"inlined";
+		case VInlined(fields):
+			"{ " + [for( f in fields ) f.name + " : " + valueStr(fetchAddr(f.addr), maxStringRec)].join(", ") + " }";
 		case VGuid(i, name):
 			switch( v.hint ) {
 			case HBin: Value.int64Str(i, 2);
@@ -1057,7 +1176,7 @@ class Eval {
 	}
 
 	function getFunctionName( idx : Int ) {
-		var s = module.resolveSymbol(idx, 0);
+		var s = jit.getModule(idx).resolveSymbol(idx, 0);
 		return s.file+":" + s.line;
 	}
 
@@ -1076,37 +1195,204 @@ class Eval {
 		return ANative(cast r,t);
 	}
 
-	function readRegAddress( index ) : VarAddress {
+	function nativeRegIndex( reg : Int ) : Int {
+		return switch( decodeNativeReg(reg, HDyn) ) {
+		case ANative(r, _): r.toInt();
+		default: -1;
+		}
+	}
+
+	function getOpOffsets( fidx : Int ) : Array<Int> {
+		if( opOffsets == null ) opOffsets = new Map();
+		var offs = opOffsets.get(fidx);
+		if( offs != null )
+			return offs;
+		var start = jit.getFunctionPos(fidx);
+		offs = [for( i in 0...jit.getModule(fidx).getFunction(fidx).ops.length ) jit.getCodePos(fidx, i).sub(start)];
+		opOffsets.set(fidx, offs);
+		return offs;
+	}
+
+	function getRecordBlock( fidx : Int, start : Int ) : Int {
+		var offs = getOpOffsets(fidx);
+		var starts = jit.getModule(fidx).getGraph(fidx).getBlockStarts();
+		var min = 0, max = starts.length;
+		while( min < max ) {
+			var mid = (min + max) >> 1;
+			if( offs[starts[mid]] <= start + 1 ) min = mid + 1 else max = mid;
+		}
+		return starts[min == 0 ? 0 : min - 1];
+	}
+
+	function getRegOverwritePos( recs : Array<VarRecord>, index : Int, until : Int ) : Int {
+		var rec = recs[index];
+		var nreg = nativeRegIndex(rec.reg);
+		if( nreg < 0 )
+			return -1; // stack slots are not shared between variables
+		var pos = -1;
+		for( o in recs ) {
+			if( o.id == rec.id || nativeRegIndex(o.reg) != nreg )
+				continue;
+			if( o.start > rec.start && o.start <= until && (pos < 0 || o.start < pos) )
+				pos = o.start;
+		}
+		return pos;
+	}
+
+	function readRegAddress( index : Int, ?loc : CodeGraph.LocalAccess ) : VarAddress {
 		var r = module.getFunctionRegs(funIndex)[index];
 		if( r == null )
 			return ANone;
 		if( !module.getGraph(funIndex).isRegisterWritten(index, codePos) )
 			return AUndef(r.t);
 		if( jit.hlVersion >= 2 ) {
-			var vars = jit.getFunctionVars(funIndex);
+			if( loc == null )
+				return AUndef(r.t);
+			var recs = getVarRecords(funIndex);
 			var funPos = nativeCodePos - jit.getNativeCodePos(jit.getFunctionPos(funIndex));
-			//trace("R"+index+"@"+StringTools.hex(module.code.functions[funIndex].findex)+":"+StringTools.hex(codePos)+"("+StringTools.hex(funPos)+")");
-			var count = vars.length >> 4;
-			for( i in 0...count ) {
-				var p = (count - i - 1) << 4;
-				var rid = vars.getInt32(p);
-				if( rid == index ) {
-					var start = vars.getInt32(p + 4);
-					var end = vars.getInt32(p + 8);
-					//trace('[$start,$end]');
-					if( funPos >= start && funPos < end ) {
-						var reg = vars.getInt32(p + 12);
-						return decodeNativeReg(reg, r.t);
-					}
-				}
+			// an id has one record per assign and merge, all valid until the end of the scope :
+			// the live one is the one that starts last before us, among those whose block
+			// dominates us - a merge only holds the value on the paths reaching its join
+			var graph = module.getGraph(funIndex);
+			var found = -1;
+			for( i in 0...recs.length ) {
+				var rec = recs[i];
+				if( rec.id != loc.vid )
+					continue;
+				if( funPos < rec.start || funPos >= rec.end )
+					continue;
+				if( !graph.dominates(getRecordBlock(funIndex, rec.start), codePos) )
+					continue;
+				if( found < 0 || rec.start > recs[found].start )
+					found = i;
 			}
-			return AUndef(r.t);
+			if( found < 0 )
+				return AUndef(r.t);
+			if( getRegOverwritePos(recs, found, funPos) >= 0 )
+				return AOverwritten(r.t);
+			return switch( decodeNativeReg(recs[found].reg, r.t) ) {
+			case ANative(nreg, t): readNativeRegAddress(nreg, t);
+			case a: a;
+			}
 		}
 		return AAddr(ebp.offset(r.offset), r.t);
 	}
 
-	function readReg(index) {
-		return fetchAddr(readRegAddress(index));
+	static var CPU_NAMES = ["rax","rcx","rdx","rbx","rsp","rbp","rsi","rdi","r8","r9","r10","r11","r12","r13","r14","r15"];
+
+	public function nativeRegName( r : NativeReg ) : String {
+		var i = r.toInt();
+		if( i >= 16 )
+			return "xmm" + (i - 16);
+		var n = CPU_NAMES[i];
+		return n == null ? "reg" + i : n;
+	}
+
+	function hexOffset( v : Int ) {
+		return (v < 0 ? "-0x" : "+0x") + StringTools.hex(v < 0 ? -v : v);
+	}
+
+	function nativeLocStr( reg : Int ) : String {
+		return switch( decodeNativeReg(reg, HDyn) ) {
+		case ANative(r, _):
+			nativeRegName(r);
+		case AAddr(ptr, _):
+			"[" + nativeRegName(Ebp) + hexOffset(ptr.sub(ebp)) + "]";
+		default:
+			"<undefined>";
+		}
+	}
+
+	function varIdStr( f : format.hl.Data.HLFunction, id : Int ) {
+		var nargs = switch( f.t ) { case HFun(ft): ft.args.length; default: 0; };
+		var names = [];
+		if( f.assigns != null ) {
+			if( id < nargs ) {
+				var args = [for( a in f.assigns ) if( a.position == -1 ) a.varName];
+				var index = id - (nargs - args.length);
+				if( index >= 0 && index < args.length ) names.push(module.code.strings[args[index]]);
+			} else
+				for( a in f.assigns )
+					if( a.position == id - nargs ) names.push(module.code.strings[a.varName]);
+		}
+		var name = names.length == 0 ? "?" : names.join("|");
+		return id < nargs ? 'arg$id "$name"' : '"$name" @op ${id - nargs}';
+	}
+
+	public function getContextStr() {
+		var f = module.getFunction(funIndex);
+		var s = module.resolveSymbol(funIndex, codePos);
+		return 'fun@${f.findex} ${s.file}:${s.line} (fidx=$funIndex, op=$codePos)';
+	}
+
+	public function getHLRegs() : Array<String> {
+		var out = [];
+		var f = module.getFunction(funIndex);
+
+		out.push("-- register types --");
+		for( i in 0...f.regs.length )
+			out.push('R$i : ${typeStr(f.regs[i])}');
+
+		out.push("-- assigns --");
+		if( f.assigns == null || f.assigns.length == 0 )
+			out.push("<none> (module compiled without -D hl-debug ?)");
+		else {
+			var argIndex = 0;
+			for( a in f.assigns ) {
+				var name = module.code.strings[a.varName];
+				if( a.position == -1 )
+					out.push('arg${argIndex++} "$name"');
+				else if( a.position < -1 )
+					out.push('capture "$name" in R${ -a.position - 2 }');
+				else {
+					var op = a.position < f.ops.length ? " " + Std.string(f.ops[a.position]) : " <out of range>";
+					out.push('"$name" @op ${a.position}$op');
+				}
+			}
+		}
+		return out;
+	}
+
+	public function getDebugRegs() : Array<String> {
+		var out = [];
+		var g = module.getGraph(funIndex);
+		var names = @:privateAccess g.getArgsRaw().concat(g.getLocalsRaw(codePos));
+		if( names.length == 0 ) {
+			out.push("<no variable in scope>");
+			return out;
+		}
+		for( n in names ) {
+			var loc = g.getLocal(n, codePos);
+			if( loc == null )
+				out.push('$n = <not resolved>');
+			else
+				out.push('$n = R${loc.rid} (${typeStr(loc.t)})');
+		}
+		return out;
+	}
+
+	public function getNatRegs( ?fidx : Int ) : Array<String> {
+		var out = [];
+		if( fidx == null ) fidx = funIndex;
+		var recs = getVarRecords(fidx);
+		if( recs.length == 0 ) {
+			out.push("<empty>");
+			return out;
+		}
+		var f = jit.getModule(fidx).getFunction(fidx);
+		for( i in 0...recs.length ) {
+			var rec = recs[i];
+			var over = getRegOverwritePos(recs, i, rec.end - 1);
+			var overStr = over < 0 ? "" : ' overwritten @+0x${StringTools.hex(over)}';
+			out.push('${varIdStr(f, rec.id)} [+0x${StringTools.hex(rec.start)},+0x${StringTools.hex(rec.end)}) = ${nativeLocStr(rec.reg)}$overStr');
+		}
+		var saved = getSavedRegs(fidx);
+		if( saved.keys().hasNext() ) {
+			out.push("-- saved registers --");
+			for( r => offset in saved )
+				out.push('${nativeRegName(r)} = [${nativeRegName(Ebp)}${hexOffset(offset)}]');
+		}
+		return out;
 	}
 
 	function convertVal( p : Pointer, t : HLType ) : Value {
@@ -1117,10 +1403,15 @@ class Eval {
 			VInt(p.i64.low);
 		case HI64:
 			VInt64(haxe.Int64.make(p.i64.high,p.i64.low));
-		case HF64, HF32:
+		case HF32:
+			VFloat(haxe.io.FPHelper.i32ToFloat(p.i64.low));
+		case HF64:
 			VFloat(haxe.io.FPHelper.i64ToDouble(p.i64.low,p.i64.high));
 		case HBool:
 			VBool(p.toInt() & 0xFF != 0);
+		case HGUID:
+			var i64 = haxe.Int64.make(p.i64.high, p.i64.low);
+			VGuid(i64, getGuidName(i64));
 		default:
 			return valueCast(p, t);
 		};
@@ -1240,6 +1531,11 @@ class Eval {
 			if( t.isDynamic() )
 				return valueCast(p, t);
 			v = readVal(p.offset(8), t).v;
+			switch( v ) {
+			case VBytes(_, _, bp) if( t.match(HBytes) ):
+				try v = VString(readUCSBytes(bp), bp) catch( e : Dynamic ) {}
+			default:
+			}
 		case HNull(t):
 			v = readVal(p.offset(8), t).v;
 		case HRef(t):
@@ -1257,22 +1553,10 @@ class Eval {
 		case HType:
 			v = VType(readType(p,true));
 		case HBytes:
-			var len = 0;
-			var buf = new StringBuf();
-			while( true ) {
-				var c = try readI32(p.offset(len<<1)) & 0xFFFF catch( e : Dynamic ) 0;
-				if( c == 0 ) break;
-				buf.addChar(c);
-				len++;
-				if( len > 50 ) {
-					buf.add("...");
-					break;
-				}
-			}
-			v = VString(buf.toString(), p);
+			v = VBytes(-1, function(i) return readByte(p.offset(i)), p);
 		case HEnum(e):
 			var index = readI32(p.offset(align.ptr));
-			var c = module.getEnumProto(e)[index];
+			var c = jit.getProtoModule(e).getEnumProto(e)[index];
 			v = VEnum(c.name,[for( a in c.params ) readVal(p.offset(a.offset),a.t)], p);
 		case HAbstract("hl_int64_map"):
 			v = makeMap(p, HI64);
@@ -1295,6 +1579,8 @@ class Eval {
 	}
 
 	function makeMap( p : Pointer, tkey : HLType ) {
+		if( tkey == HDyn && jit.hlVersion >= 2 )
+			p = p.offset(align.ptr);
 		var isV13 = jit.hlVersion >= 1.13;
 		var cells = readPointer(p);
 		var nexts = isV13 ? readPointer(p.offset(align.ptr)) : null;
@@ -1380,10 +1666,10 @@ class Eval {
 		switch( [v.v, v.t, v.hint] ) {
 		case [VPointer(p), HAbstract("hl_carray"), HCArray(t, size, pos)]:
 			// hl.CArray
-			var at = module.resolveType(t);
+			var at = jit.lastModule.resolveType(t);
 			var mproto = switch( at ) {
-			case HObj(o): module.getObjectProto(o, false);
-			case HStruct(o): module.getObjectProto(o, true);
+			case HObj(o): jit.getProtoModule(o).getObjectProto(o, false);
+			case HStruct(o): jit.getProtoModule(o).getObjectProto(o, true);
 			default: throw "assert: invalid CArray t";
 			}
 			if( pos != null ) {
@@ -1400,30 +1686,22 @@ class Eval {
 			} else {
 				throw "Missing CArray size or pos";
 			}
-		case [VBytes(length, read, _), _, HArray(t, _, pos)]:
-			// haxe.io.Bytes
+		case [VBytes(length, read, _), _, HArray(t, size, pos)]:
+			// haxe.io.Bytes and hl.Bytes, the latter with length < 0
 			var tsize = align.typeSize(t);
 			if( pos != null ) {
 				var pos = toInt(eval(pos));
 				return readBytesAt(length, read, t, pos*tsize);
-			} else {
-				var alen = Std.int(length / tsize);
-				var varr = VArray(t, alen, function(i) return readBytesAt(length, read, t, i*tsize), null);
-				return { v : varr, t : v.t };
 			}
-		case [VString(_, p), HBytes, HArray(t, size, pos)]:
-			// hl.Bytes
-			var tsize = align.typeSize(t);
-			if( pos != null ) {
-				var pos = toInt(eval(pos));
-				return readBytesAt(-1, i -> readByte(p.offset(i)), t, pos*tsize);
-			} else if( size != null ) {
-				var length = toInt(eval(size));
-				var varr = VArray(t, length, function(i) return readBytesAt(-1, i -> readByte(p.offset(i)), t, i*tsize), null);
-				return { v : varr, t : v.t };
-			} else {
+			var alen;
+			if( size != null )
+				alen = toInt(eval(size));
+			else if( length >= 0 )
+				alen = Std.int(length / tsize);
+			else
 				throw "Missing Array size or pos";
-			}
+			var varr = VArray(t, alen, function(i) return readBytesAt(length, read, t, i*tsize), null);
+			return { v : varr, t : v.t };
 		default:
 		}
 		return v;
@@ -1465,7 +1743,7 @@ class Eval {
 				var index = readI32(l.offset(align.ptr+4)) >>> 17;
 				if( index > 0 )
 					hasIndex = true;
-				var name = module.reverseHash(h);
+				var name = jit.lastModule.reverseHash(h);
 				if( name == null ) name = HASH_PREFIX + h;
 				if( hasIndex )
 					fields[index] = name;
@@ -1491,7 +1769,7 @@ class Eval {
 			return key;
 		case VMapPair(_, value) if( name == "$value" ):
 			return value;
-		case VBytes(length, _, _) if( name == "length"):
+		case VBytes(length, _, _) if( name == "length" && length >= 0 ):
 			return { v : VInt(length), t : HI32 };
 		default:
 		}
@@ -1509,6 +1787,8 @@ class Eval {
 			return null;
 		case AUndef(t):
 			return { v : VUndef, t : t };
+		case AOverwritten(t):
+			return { v : VOverwritten, t : t };
 		case AAddr(ptr,t):
 			return readVal(ptr, t);
 		case ANative(r, t):
@@ -1520,8 +1800,21 @@ class Eval {
 		case AEvaled(v):
 			return v;
 		case AInlined(fields):
-			return { v : VInlined(fields), t : HDyn };
+			return { v : VInlined(fields), t : inlinedType(fields) };
 		}
+	}
+
+	function addrType( a : VarAddress ) : HLType {
+		return switch( a ) {
+		case ANone: HDyn;
+		case AUndef(t), AOverwritten(t), AAddr(_,t), AMethod(_,_,t), ANative(_,t): t;
+		case AEvaled(v): v.t;
+		case AInlined(fields): inlinedType(fields);
+		}
+	}
+
+	function inlinedType( fields : Array<InlinedField> ) : HLType {
+		return HVirtual([for( f in fields ) { name : f.name, t : addrType(f.addr) }]);
 	}
 
 	public function readFieldAddress( v : Value, name : String ) : VarAddress {
@@ -1541,7 +1834,7 @@ class Eval {
 		}
 		switch( v.t ) {
 		case HObj(o), HStruct(o):
-			var p = module.getObjectProto(o,v.t.match(HStruct(_)));
+			var p = jit.getProtoModule(o).getObjectProto(o,v.t.match(HStruct(_)));
 			var f = p.fields.get(name);
 			if( f != null ) {
 				var offset = f.offset;
@@ -1567,14 +1860,12 @@ class Eval {
 				var f = readFieldAddress(v, "get_"+name);
 				switch( f ) {
 				case AMethod(obj, ptr, HFun(ft)) if( ft.args.length == 1 ):
-					if( Debugger.DEBUG || printEvalCall )
-						trace("EVAL "+valueStr(v)+".get_"+name+"()");
-					return AEvaled(evalCall(fetchAddr(f),[obj]));
+					return AEvaled(evalCall(fetchAddr(f), [obj], valueStr(v) + ".get_" + name + "()"));
 				default:
 				}
 			}
 			// Construct VEnum if try access with class.name and no params
-			var ep = module.resolveEnum(o.name.split("$").join(""));
+			var ep = jit.lastModule.resolveEnum(o.name.split("$").join(""));
 			if( ep != null )
 				for( c in ep.constructs ) {
 					if( c.name == name ) {
@@ -1662,7 +1953,7 @@ class Eval {
 		return mem.readStringUCS2(0,length);
 	}
 
-	function readUCSBytes( ptr : Pointer ) {
+	public function readUCSBytes( ptr : Pointer ) {
 		var len = 0;
 		while( true ) {
 			var v = readI32(ptr.offset(len << 1));
@@ -1768,8 +2059,23 @@ class Eval {
 	}
 
 	function typeFromAddr( p : Pointer ) : HLType {
-		var tid = Std.int( p.sub(@:privateAccess jit.allTypes) / typeStructSize() );
-		return module.code.types[tid];
+		if( jit.hasTypesArray() ) {
+			if( typesByAddr == null ) {
+				typesByAddr = new Int64Map();
+				typesModules = 0;
+			}
+			while( typesModules < jit.modules.length ) {
+				var m = jit.modules[typesModules++];
+				var types = m.module.code.types;
+				var mem = readMem(m.types, types.length * align.ptr);
+				for( i in 0...types.length )
+					typesByAddr.set(mem.getPointer(i * align.ptr, align).i64, types[i]);
+			}
+			return typesByAddr.get(p.i64);
+		}
+		var m = jit.modules[0];
+		var tid = Std.int( p.sub(m.types) / typeStructSize() );
+		return m.module.code.types[tid];
 	}
 
 	function getGuidName( i64 : haxe.Int64 ) : Null<String> {
@@ -1785,8 +2091,8 @@ class Eval {
 							var k = readKey(n);
 							var v = readValue(n);
 							switch( [k.v, v.v] ) {
-							case [VInt64(ki64), VString(vname, _)]:
-								guidNames.set(ki64, vname);
+							case [VInt64(ki64), VString(name, _)]:
+								guidNames.set(ki64, name);
 							default:
 							}
 						}

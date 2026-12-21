@@ -13,7 +13,9 @@ private enum Control {
 	CCall( fidx : Int );
 }
 
-typedef LocalAccess = { rid : Int, ?index : Int, ?container : format.hl.Data.EnumPrototype, t : format.hl.Data.HLType };
+typedef LocalAccess = { rid : Int, vid : Int, ?index : Int, ?container : format.hl.Data.EnumPrototype, t : format.hl.Data.HLType };
+
+typedef VarWrite = { name : String, pos : Int, scopeEnd : Int };
 
 class CodeBlock {
 
@@ -26,7 +28,7 @@ class CodeBlock {
 	public var trap : Array<Int>;
 
 	public var writtenRegs : Map<Int,Int>;
-	public var writtenVars : Map<String, Array<Int>>;
+	public var writtenVars : Map<String, Array<VarWrite>>;
 
 	public var visitTag : Int = 0;
 	public var visitResult : LocalAccess;
@@ -48,19 +50,24 @@ class CodeGraph {
 	var fun : format.hl.Data.HLFunction;
 	var blockPos : Map<Int,CodeBlock>;
 	var allBlocks : Map<Int,Bool>;
-	var assigns : Map<Int, Array<String>>;
+	var assigns : Map<Int, Array<VarWrite>>;
+	var domCache : Map<Int, Map<Int,Bool>>;
+	var blockStarts : Array<Int>;
 	var args : Array<{ hasIndex : Bool, vars : Array<String> }>;
 	var nargs : Int;
 	var currentTag : Int = 0;
 
 	var localsRawCache : Array<String> = [];
 	var localsRawCachePos : Int = -1;
+	var writtenCache : Map<Int,Bool>;
+	var writtenCachePos : Int = -1;
 
 	public function new(md, f) {
 		this.module = md;
 		this.fun = f;
 		blockPos = new Map();
 		allBlocks = new Map();
+		domCache = new Map();
 		nargs = switch( fun.t ) {
 		case HFun(f): f.args.length;
 		default: throw "assert";
@@ -72,7 +79,10 @@ class CodeGraph {
 				allBlocks.set(i + 1 + d, true);
 			default:
 			}
-		makeBlock(0, []);
+		var todo = [];
+		makeBlock(0, [], todo);
+		while( todo.length > 0 )
+			scanBlock(todo.pop(), todo);
 
 		// init assign args (slightly complicated, let's handle complex logic here)
 		args = [];
@@ -113,28 +123,12 @@ class CodeGraph {
 				vl = [];
 				assigns.set(a.position, vl);
 			}
-			vl.push(vname);
+			vl.push({ name : vname, pos : a.position, scopeEnd : a.scopeEnd });
 		}
 
 		// calculate written registers
 		for( b in blockPos )
 			checkWrites(b);
-		// absolutes
-		while( true ) {
-			var changed = false;
-			for( b in blockPos )
-				for( b2 in b.prev ) {
-					for( rid in b2.writtenRegs.keys() ) {
-						var pos = b2.writtenRegs.get(rid);
-						var cur = b.writtenRegs.get(rid);
-						if( cur == null || cur > pos ) {
-							b.writtenRegs.set(rid, pos);
-							changed = true;
-						}
-					}
-				}
-			if( !changed ) break;
-		}
 	}
 
 	function getBlock( pos : Int ) {
@@ -151,12 +145,67 @@ class CodeGraph {
 		return b.trap.concat([pos+1]);
 	}
 
+	public function getBlockStarts() : Array<Int> {
+		if( blockStarts == null ) {
+			blockStarts = [for( p in blockPos.keys() ) p];
+			blockStarts.sort(Reflect.compare);
+		}
+		return blockStarts;
+	}
+
+	function reachableWithout( skip : CodeBlock ) : Map<Int,Bool> {
+		var m = domCache.get(skip.start);
+		if( m != null )
+			return m;
+		m = new Map();
+		domCache.set(skip.start, m);
+		var entry = blockPos.get(0);
+		if( entry == null || entry == skip )
+			return m;
+		var todo = [entry];
+		m.set(entry.start, true);
+		while( todo.length > 0 ) {
+			var b = todo.pop();
+			for( n in b.next ) {
+				if( n == skip || m.exists(n.start) ) continue;
+				m.set(n.start, true);
+				todo.push(n);
+			}
+		}
+		return m;
+	}
+
+	public function dominates( defPos : Int, pos : Int ) : Bool {
+		var bd = getBlock(defPos);
+		var bp = getBlock(pos);
+		if( bd == bp )
+			return defPos <= pos;
+		return !reachableWithout(bd).exists(bp.start);
+	}
+
 	public function isRegisterWritten( rid : Int, pos : Int ) {
 		if( rid < nargs )
 			return true;
-		var b = getBlock(pos);
-		var rpos = b.writtenRegs.get(rid);
-		return rpos != null && rpos < pos;
+		if( pos != writtenCachePos ) {
+			writtenCache = new Map();
+			writtenCachePos = pos;
+			var b = getBlock(pos);
+			currentTag++;
+			b.visitTag = currentTag;
+			var todo = [b];
+			while( todo.length > 0 ) {
+				var cur = todo.pop();
+				for( r => w in cur.writtenRegs )
+					if( w < pos )
+						writtenCache.set(r, true);
+				for( b2 in cur.prev )
+					if( b2.visitTag != currentTag ) {
+						b2.visitTag = currentTag;
+						todo.push(b2);
+					}
+			}
+		}
+		return writtenCache.exists(rid);
 	}
 
 	public function getArgs() : Array<String> {
@@ -188,12 +237,15 @@ class CodeGraph {
 	function getLocalsRaw( pos : Int ) : Array<String> {
 		if( pos == localsRawCachePos )
 			return localsRawCache;
+		var argNames = getArgsRaw();
 		var arr = [];
 		for( a in fun.assigns ) {
 			if( a.position > pos ) break;
 			if( a.position < 0 ) continue; // arg
 			if( arr.indexOf(a.varName) >= 0 ) continue;
-			if( getLocal(module.strings[a.varName],pos) == null ) continue; // not written
+			var name = module.strings[a.varName];
+			if( argNames.indexOf(name) >= 0 ) continue;
+			if( getLocal(name,pos) == null ) continue; // not written
 			arr.push(a.varName);
 		}
 		localsRawCachePos = pos;
@@ -221,7 +273,7 @@ class CodeGraph {
 			for( k in 0...a.vars.length )
 				if( a.vars[k] == name ) {
 					if( !a.hasIndex )
-						return { rid : i, t : fun.regs[i] };
+						return { rid : i, vid : i, t : fun.regs[i] };
 					var en = null;
 					var t = switch( fun.regs[i] ) {
 					case HEnum(e):
@@ -230,41 +282,82 @@ class CodeGraph {
 					default:
 						throw "assert";
 					};
-					return { rid : i, index : k, container : en, t : t };
+					return { rid : i, vid : i, index : k, container : en, t : t };
 				}
 		}
 		return null;
 	}
 
 	function lookupLocal( b : CodeBlock, name : String, pos : Int ) : LocalAccess {
-		if( b.visitTag == currentTag )
-			return b.visitResult;
+		var pending = [];
+		var todo = [b];
 		b.visitTag = currentTag;
+		while( todo.length > 0 ) {
+			var cur = todo.pop();
+			cur.visitResult = lookupWrite(cur, name, pos);
+			if( cur.visitResult != null )
+				continue;
+			pending.push(cur);
+			for( b2 in cur.prev )
+				if( b2.start < cur.start && b2.visitTag != currentTag ) {
+					b2.visitTag = currentTag;
+					todo.push(b2);
+				}
+		}
+		pending.sort((b1, b2) -> b1.start - b2.start);
+		for( cur in pending )
+			cur.visitResult = mergePrev(cur, pos);
+		return b.visitResult;
+	}
+
+	function lookupWrite( b : CodeBlock, name : String, pos : Int ) : LocalAccess {
 		var v = b.writtenVars.get(name);
 		if( v != null ) {
 			var last = -1;
-			for( p in v )
-				if( p < pos )
-					last = p;
-				else if( last < 0 )
-					break;
+			for( p in v ) {
+				if( p.pos >= pos ) break;
+				if( p.scopeEnd >= 0 && pos >= p.scopeEnd ) continue;
+				last = p.pos;
+			}
 			if( last >= 0 ) {
 				var rid = -1;
 				opFx(fun.ops[last], function(_) {}, function(w) rid = w);
-				return b.visitResult = { rid : rid, t : fun.regs[rid] };
+				return { rid : rid, vid : nargs + last, t : fun.regs[rid] };
 			}
 		}
-		var found : LocalAccess = null;
+		return null;
+	}
+
+	function mergePrev( b : CodeBlock, pos : Int ) : LocalAccess {
+		var cands = [];
+		var partial = false;
 		for( b2 in b.prev )
 			if( b2.start < b.start ) {
-				var l = lookupLocal(b2, name, pos);
-				// make sure that all branches have written the same register
-				// if not it's out of scope
-				if( found != null && (l == null || l.rid != found.rid) )
-					return b.visitResult = null;
-				found = l;
+				var l = b2.visitResult;
+				if( l == null )
+					partial = true;
+				else
+					cands.push(l);
 			}
-		return b.visitResult = found;
+		var found : LocalAccess = null;
+		for( l in cands ) {
+			if( found == null )
+				found = l;
+			else if( l.rid != found.rid )
+				partial = true; // another variable of that name, shadowing ours on that branch
+			// the VM names a merged value after the first assign it can come from, do the same
+			else if( l.vid < found.vid )
+				found = l;
+		}
+		if( partial ) {
+			// a branch that does not write it leaves it out of scope, and a shadowed name has
+			// no merged value : only a definition executed on every path to us is still readable
+			found = null;
+			for( l in cands )
+				if( dominates(l.vid - nargs, pos) && (found == null || l.vid > found.vid) )
+					found = l;
+		}
+		return found;
 	}
 
 	function checkWrites( b : CodeBlock ) {
@@ -273,26 +366,32 @@ class CodeGraph {
 			var vl = assigns.get(i);
 			if( vl == null ) continue;
 			for( v in vl ) {
-				var wl = b.writtenVars.get(v);
+				var wl = b.writtenVars.get(v.name);
 				if( wl == null ) {
 					wl = [];
-					b.writtenVars.set(v, wl);
+					b.writtenVars.set(v.name, wl);
 				}
-				wl.push(i);
+				wl.push(v);
 			}
 		}
 	}
 
-	function makeBlock( pos : Int, trapl : Array<Int> ) {
+	function makeBlock( pos : Int, trapl : Array<Int>, todo : Array<CodeBlock> ) {
 		var b = blockPos.get(pos);
 		if( b != null )
 			return b;
 		var b = new CodeBlock(pos, trapl);
 		blockPos.set(pos, b);
+		todo.push(b);
+		return b;
+	}
+
+	function scanBlock( b : CodeBlock, todo : Array<CodeBlock> ) {
+		var pos = b.start;
 		var i = pos;
 		while( true ) {
 			inline function goto(d, ?tl : Array<Int>) {
-				var b2 = makeBlock(i + 1 + d, tl == null ? b.trap : tl);
+				var b2 = makeBlock(i + 1 + d, tl == null ? b.trap : tl, todo);
 				b2.prev.push(b);
 				return b2;
 			}
@@ -346,11 +445,14 @@ class CodeGraph {
 			}
 			break;
 		}
-		return b;
 	}
 
 	public function control( i ) {
-		return switch( fun.ops[i] ) {
+		return opControl(fun.ops[i]);
+	}
+
+	public static function opControl( op : format.hl.Data.Opcode ) {
+		return switch( op ) {
 		case OJTrue (_,d), OJFalse (_,d), OJNull (_,d), OJNotNull (_,d),
 			OJSLt (_, _, d), OJSGte (_, _, d), OJSGt (_, _, d), OJSLte (_, _, d),
 			OJULt (_, _, d), OJUGte (_, _, d), OJEq (_, _, d), OJNotEq (_, _, d),

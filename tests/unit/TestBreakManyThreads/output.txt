@@ -1,0 +1,9 @@
+> b Test.hx:5 x==-1
+Breakpoint set line 5, cond: x==-1
+> b Test.hx:26
+Breakpoint set line 26
+> r
+Thread paused Test.hx:26 ($Test::main)
+> p total
+998000 : Int
+> q

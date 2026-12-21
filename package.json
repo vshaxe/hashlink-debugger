@@ -1,7 +1,7 @@
 {
 	"name": "haxe-hl",
 	"displayName": "HashLink Debugger",
-	"version": "1.4.34",
+	"version": "2.0.5",
 	"publisher": "HaxeFoundation",
 	"license": "MIT",
 	"description": "Debugger for Haxe/HashLink applications",
@@ -36,13 +36,13 @@
 	],
 	"dependencies": {
 		"hldebug": "file:hldebug-wrapper",
-		"node-addon-api": "1.7.2",
-		"node-gyp": "^8.4.1",
-		"source-map-support": "^0.5.21",
 		"vscode-debugadapter": "^1.51.0",
 		"vscode-debugprotocol": "^1.51.0"
 	},
-	"devDependencies": {},
+	"devDependencies": {
+		"node-addon-api": "1.7.2",
+		"node-gyp": "^12.1.0"
+	},
 	"scripts": {},
 	"main": "extension.js",
 	"activationEvents": [
@@ -62,10 +62,20 @@
 					"type": "integer",
 					"default": 6112
 				},
+				"hldebug.optimizeDebug": {
+					"markdownDescription": "Let the JIT fully optimize the code while debugging. Faster, but variables whose register has been reused show as `<overwritten>`. Applies to sessions started after the change.",
+					"type": "boolean",
+					"default": false
+				},
 				"hldebug.connectionTimeout": {
-					"markdownDescription": "Default connection timeout in second, when connecting the debugger to HL virtual machine.",
+					"markdownDescription": "How long to wait, in seconds, for the HL virtual machine to open its debug port. Raise it if a large program takes longer than this to start on your machine.",
 					"type": "number",
-					"default": 2
+					"default": 10
+				},
+				"hldebug.allowEval": {
+					"markdownDescription": "Automatically call the getter function for non-physical fields. Applies to sessions started after the change.",
+					"type": "boolean",
+					"default": false
 				}
 			}
 		},
@@ -130,7 +140,12 @@
 							},
 							"allowEval": {
 								"type": "boolean",
-								"description": "Automatically call the getter function for non-physical fields."
+								"description": "Automatically call the getter function for non-physical fields. Overrides the hldebug.allowEval setting."
+							},
+							"optimizeDebug": {
+								"type": "boolean",
+								"description": "Let the JIT fully optimize the code while debugging. Faster, but variables whose register has been reused show as <overwritten>. Overrides the hldebug.optimizeDebug setting.",
+								"default": false
 							}
 						}
 					},
@@ -152,8 +167,12 @@
 							},
 							"port": {
 								"type": "number",
-								"decscription": "Port to connect to.",
+								"description": "Port to connect to.",
 								"default": 6112
+							},
+							"allowEval": {
+								"type": "boolean",
+								"description": "Automatically call the getter function for non-physical fields. Overrides the hldebug.allowEval setting."
 							}
 						}
 					}

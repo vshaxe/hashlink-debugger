@@ -12,6 +12,7 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
     - uses: actions/checkout@v7
     - uses: krdlab/setup-haxe@v2
@@ -28,14 +29,17 @@ jobs:
         haxelib install vscode-debugadapter
     - name: Build extension
       run: make build
-    - name: Build standalone adapter.js
-      run: haxe build.hxml
     - name: Build CLI hl
       run: |
         cd debugger
         haxe debugger.hxml
         cd ..
-    - uses: actions/setup-node@v4
+    - name: Build CLI node
+      run: |
+        cd debugger
+        haxe node_debug.hxml
+        cd ..
+    - uses: actions/setup-node@v7
       with:
         node-version: '22.x'
     - name: Print npm and node version
@@ -51,22 +55,30 @@ jobs:
         export PKG_VER=$(npm pkg get version | xargs)
         export SHORT_HASH=$(git rev-parse --short HEAD)
         npm pkg set 'version'=${PKG_VER}-dev-${SHORT_HASH}
-        # Prevent build node-gyp
-        rm -f hldebug-wrapper/binding.gyp
-        npm install
-        # Double install workaround for node-addon-api invalid error (instead of deduped), see https://github.com/npm/cli/issues/4859
-        npm install
-        npm list node-addon-api
+        npm install --ignore-scripts
         make package
         cp haxe-hl-${PKG_VER}-dev-${SHORT_HASH}.vsix haxe-hl-dev.vsix
+    - name: Check packaged adapter starts
+      run: |
+        rm -rf vsix && unzip -q haxe-hl-dev.vsix -d vsix
+        body='{"seq":1,"type":"request","command":"initialize","arguments":{"adapterID":"hl","linesStartAt1":true,"columnsStartAt1":true,"pathFormat":"path"}}'
+        out=$( (printf 'Content-Length: %d\r\n\r\n%s' ${#body} "$body"; sleep 3) | timeout 10 node vsix/extension/adapter.js || true )
+        echo "$out"
+        echo "$out" | grep -q '"command":"initialize","success":true'
     - name: Upload extension artifact
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: vscode_extension
         path: haxe-hl-dev.vsix
 
   build_and_test_nightly:
+    strategy:
+      fail-fast: false
+      matrix:
+        runtime: [hl, adapter]
+        hl: [master, '1.16']
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
     - uses: actions/checkout@v7
     - uses: krdlab/setup-haxe@v2
@@ -83,20 +95,29 @@ jobs:
         haxelib install vscode-debugadapter
     - name: Build extension
       run: make build
-    - name: Build standalone adapter.js
-      run: haxe build.hxml
-    - name: Build CLI hl
+    - uses: actions/setup-node@v7
+      if: matrix.runtime == 'adapter'
+      with:
+        node-version: '22.x'
+    - name: Install adapter node dependencies
+      if: matrix.runtime == 'adapter'
       run: |
-        cd debugger
-        haxe debugger.hxml
-        cd ..
-    - name: Install hl
+        npm install --ignore-scripts
+    - name: Install hl 1.16
+      if: matrix.hl == '1.16'
+      run: |
+        mkdir hashlink
+        curl -fsSL --retry 3 https://github.com/HaxeFoundation/hashlink/releases/download/1.16/hashlink-1.16.0-linux-amd64.tar.gz | tar -xz -C hashlink --strip-components=1
+        echo "$PWD/hashlink" >> $GITHUB_PATH
+        hashlink/hl --version
+    - name: Install hl master
+      if: matrix.hl == 'master'
       run: |
         git clone https://github.com/HaxeFoundation/hashlink.git hashlink
         sudo apt-get update
-        sudo apt-get install -qqy libpng-dev libturbojpeg-dev libvorbis-dev libopenal-dev libmbedtls-dev libuv1-dev libsqlite3-dev
+        sudo apt-get install -qqy libpng-dev libturbojpeg-dev libvorbis-dev
         cd hashlink
-        make hl libhl.so fmt.hdll ssl.hdll ui.hdll uv.hdll
+        make hl libhl.so fmt.hdll
         sudo make install
         hl --version
         cd ..
@@ -104,4 +125,5 @@ jobs:
       run: |
         cd tests
         haxe RunCi.hxml
+        hl RunCi.hl ${{ matrix.hl == '1.16' && '--hl-ver 1.16.0' || '' }} ${{ matrix.runtime == 'adapter' && '--adapter' || '' }}
         cd ..

@@ -1,0 +1,12 @@
+> b Test.hx:8
+Breakpoint set line 8
+> r
+Thread paused Test.hx:8 ($Test::main)
+> p Test.digits4(4,3,2,1)
+4321 : Int
+> p Test.digits(7,6,5,4,3,2,1)
+Error Too many arguments: stack arguments unsupported
+> p x
+1234567 : Int
+> r
+Process has exit

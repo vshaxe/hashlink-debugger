@@ -1,0 +1,10 @@
+> b Test.hx:7
+Breakpoint set line 7
+> r
+Thread paused Test.hx:7 ($Unit::__constructor__)
+> p getId()
+1 : Int
+> p this.id
+1 : Int
+> r
+Process has exit

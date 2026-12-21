@@ -1,0 +1,5 @@
+--ci
+test.hl
+"b Test.hx:9 count==-1"
+"c 1"
+q

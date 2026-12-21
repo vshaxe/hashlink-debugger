@@ -1,0 +1,13 @@
+--ci
+test.hl
+"b Test.hx:8"
+r
+"p a"
+"p b"
+"p c"
+"p Test.sleep(0)"
+"p a"
+"p b"
+"p c"
+r
+q

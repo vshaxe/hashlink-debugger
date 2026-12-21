@@ -25,6 +25,8 @@ class Main {
 	var dbg : hld.Debugger;
 	var stdin = Sys.stdin();
 	var isCi = false;
+	var optimizeDebug = false;
+	var hotReload = false;
 
 	#if nodejs
 	var process : js.node.child_process.ChildProcess;
@@ -84,6 +86,10 @@ class Main {
 				}
 			case "--ci":
 				isCi = true;
+			case "--debug-opt":
+				optimizeDebug = true;
+			case "--hot-reload":
+				hotReload = true;
 			case "--debug":
 				Debugger.DEBUG = true;
 			default:
@@ -92,7 +98,7 @@ class Main {
 		}
 		file = args.shift();
 		if( file == null ) {
-			Sys.println("hldebug [-port <port>] [--cwd <path>] <file.hl> [<commands>]");
+			Sys.println("hldebug [-port <port>] [--cwd <path>] [--debug-opt] [--hot-reload] <file.hl> [<commands>]");
 			Sys.exit(1);
 		}
 		if( !sys.FileSystem.exists(file) )
@@ -108,8 +114,15 @@ class Main {
 			}
 		}
 
+		dbg = new hld.Debugger();
+		dbg.loadModule(sys.io.File.getBytes(file));
+		dbg.watchFile(file);
+
 		if( pid == null ) {
-			var args = ["--debug", "" + debugPort, "--debug-wait", file].concat(hlArgs);
+			var args = ["--debug", "" + debugPort, "--debug-wait"];
+			if( optimizeDebug ) args.push("--debug-opt");
+			if( hotReload ) args.push("--hot-reload");
+			args = args.concat([file]).concat(hlArgs);
 			#if nodejs
 			process = js.node.ChildProcess.spawn(cmd, args);
 			process.stdout.on("data", function(data:String) Sys.print(data));
@@ -120,9 +133,6 @@ class Main {
 			pid = process.getPid();
 			#end
 		}
-
-		dbg = new hld.Debugger();
-		dbg.loadModule(sys.io.File.getBytes(file));
 
 		function getAPI() : hld.Api {
 			#if hl
@@ -135,12 +145,15 @@ class Main {
 			#end
 		}
 
+		var connectStart = haxe.Timer.stamp();
 		dbg.connectTries("127.0.0.1", debugPort, 10, function(b) {
 			if( !b || !dbg.init(getAPI()) ) {
 				dumpProcessOut();
 				error("Failed to access process #" + pid + " on port " + debugPort + " for debugging");
 				return;
 			}
+			if( Debugger.DEBUG )
+				Sys.println("Connected in " + Std.int((haxe.Timer.stamp() - connectStart) * 100) / 100 + "s");
 			while( command() ) {
 			}
 			Sys.exit(0);
@@ -149,13 +162,14 @@ class Main {
 
 	function frameStr( f : Debugger.StackInfo, ?debug ) {
 		if( f == null ) return "???";
+		if( f.file == Debugger.NATIVE_FRAME ) return f.file;
 		return f.file+":" + f.line + (f.context == null ? "" : " ("+f.context.obj.name+"::"+f.context.field+")") + (debug ? " @"+f.ebp.toString():"");
 	}
 
 	function dumpProcessOut() {
 		if( process == null ) return;
 		#if nodejs
-		process.kill();
+		process.kill("SIGKILL");
 		#else
 		if( process.exitCode(false) == null ) process.kill();
 		Sys.print(process.stdout.readAll().toString());
@@ -182,16 +196,15 @@ class Main {
 		case Breakpoint:
 			var threadName = if( isCi ) "Thread" else dbg.getThreadName(dbg.stoppedThread);
 			Sys.println(threadName + " paused " + frameStr(dbg.getStackFrame()));
-			var exc = dbg.getException();
+			var exc = dbg.getExceptionText();
 			if( exc != null )
-				Sys.println("Exception: "+dbg.eval.valueStr(exc));
+				Sys.println("Exception: "+exc);
 		case Error:
-			Sys.println("*** an error has occured, paused ***");
+			Sys.println("*** an error has occurred, paused ***");
 		case Watchbreak:
 			var w = dbg.watchBreak;
-			Sys.println("Watch change " + w.ptr.toString() + ":" + w.t.toString() + " = " + dbg.eval.valueStr(dbg.eval.fetch(w)) + " at "+frameStr(dbg.getStackFrame()));
+			Sys.println("Watch change " + (isCi ? "" : w.ptr.toString() + ":") + dbg.eval.typeStr(w.t) + " = " + dbg.eval.valueStr(dbg.eval.fetch(w)) + " at "+frameStr(dbg.getStackFrame()));
 		case Timeout:
-			dbg.customTimeout = null;
 			handleResult(dbg.pause());
 		case StackOverflow:
 			Sys.println("*** stack overflow, paused ***");
@@ -228,12 +241,16 @@ class Main {
 		case "q", "quit":
 			if( !isCi )
 				dumpProcessOut();
+			else if( process != null )
+				process.kill(#if nodejs "SIGKILL" #end);
 			return false;
 		case "r", "run", "c", "continue":
 			var time = args.shift();
-			dbg.customTimeout = time == null ? null : Std.parseFloat(time);
+			var end = time == null ? null : Sys.time() + Std.parseFloat(time);
 			while( true ) {
-				var r = dbg.run();
+				var r = dbg.run(end == null ? null : Math.max(0, end - Sys.time()));
+				if( r == Handled && end != null && Sys.time() >= end )
+					r = dbg.stoppedThread == null ? Timeout : Breakpoint;
 				if( r == Handled ) continue;
 				handleResult(r);
 				break;
@@ -279,7 +296,7 @@ class Main {
 			}
 			var global = cmd == "global";
 			var v = if( Debugger.DEBUG ) dbg.getValue(expr, global) else try dbg.getValue(expr, global) catch( e : Dynamic ) {
-				Sys.println("Error " + e + haxe.CallStack.toString(haxe.CallStack.exceptionStack()));
+				Sys.println("Error " + e + (isCi ? "" : haxe.CallStack.toString(haxe.CallStack.exceptionStack())));
 				return true;
 			}
 			if( v == null ) {
@@ -292,12 +309,12 @@ class Main {
 				v.hint = HNoEscape;
 			default:
 			}
-			Sys.println(dbg.eval.valueStr(v) + " : " + v.t.toString());
+			Sys.println(dbg.eval.valueStr(v) + " : " + dbg.eval.valueTypeStr(v));
 			var fields = dbg.eval.getFields(v);
 			if( fields != null )
 				for( f in fields ) {
 					var fv = dbg.eval.readField(v, f);
-					Sys.println("  " + f + " = " + dbg.eval.valueStr(fv) + " : " + fv.t.toString());
+					Sys.println("  " + f + " = " + dbg.eval.valueStr(fv) + " : " + dbg.eval.valueTypeStr(fv));
 				}
 			switch( v.v ) {
 			case VClosure(_):
@@ -309,7 +326,7 @@ class Main {
 		case "watch", "rwatch":
 			var expr = nextArg();
 			var v = if( Debugger.DEBUG ) dbg.getRef(expr) else try dbg.getRef(expr) catch( e : Dynamic ) {
-				Sys.println("Error " + e + haxe.CallStack.toString(haxe.CallStack.exceptionStack()));
+				Sys.println("Error " + e + (isCi ? "" : haxe.CallStack.toString(haxe.CallStack.exceptionStack())));
 				return true;
 			};
 			if( v == null ) {
@@ -323,10 +340,10 @@ class Main {
 			try {
 				dbg.watch(v, cmd == "rwatch");
 			} catch( e : Dynamic ) {
-				Sys.println("Error " + e + haxe.CallStack.toString(haxe.CallStack.exceptionStack()));
+				Sys.println("Error " + e + (isCi ? "" : haxe.CallStack.toString(haxe.CallStack.exceptionStack())));
 				return true;
 			}
-			Sys.println("Watching " + v.ptr.toString() + ":" + v.t.toString() + " " + dbg.eval.valueStr(dbg.eval.fetch(v)));
+			Sys.println("Watching " + (isCi ? "" : v.ptr.toString() + ":") + dbg.eval.typeStr(v.t) + " " + dbg.eval.valueStr(dbg.eval.fetch(v)));
 		case "unwatch":
 			var param = nextArg();
 			var count = 0;
@@ -341,11 +358,13 @@ class Main {
 			case 0:
 				clearBP();
 			case 1:
-				var file = args[1];
-				var line = Std.parseInt(file);
+				var parts = args[0].split(":");
+				var line = Std.parseInt(parts[parts.length - 1]);
+				if( line != null ) parts.pop();
+				var file = parts.join(":");
 				var count = 0;
 				for( b in breaks.copy() )
-					if( b.file == file || (line != null && b.line == line) ) {
+					if( (file == "" || b.file == file) && (line == null || b.line == line) ) {
 						dbg.removeBreakpoint(b.file, b.line);
 						breaks.remove(b);
 						count++;
@@ -371,7 +390,17 @@ class Main {
 		case "info":
 			function printVar( name : String ) {
 				var v = dbg.getValue(name);
-				Sys.println(" " + name+" = " + (v == null ? "???" : dbg.eval.valueStr(v) + " : " + v.t.toString()));
+				Sys.println(" " + name+" = " + (v == null ? "???" : dbg.eval.valueStr(v) + " : " + dbg.eval.valueTypeStr(v)));
+			}
+			function printDebugRegs( kind : Debugger.DebugRegsKind, ?fidx : Int ) {
+				var ctx = fidx == null ? dbg.getDebugContext() : 'fidx=$fidx';
+				if( ctx == null ) {
+					Sys.println("No stack frame available");
+					return;
+				}
+				Sys.println(ctx);
+				for( l in dbg.getDebugRegs(kind, fidx) )
+					Sys.println("  " + l);
 			}
 			switch( args.shift() ) {
 			case "args":
@@ -403,6 +432,21 @@ class Main {
 					for( f in fields )
 						printVar(cl+"."+f);
 				}
+			case "dbg_hlregs":
+				printDebugRegs(HLRegs);
+			case "dbg_regs":
+				printDebugRegs(Regs);
+			case "dbg_oppos":
+				var fidx = Std.parseInt(args.shift());
+				var from = Std.parseInt(args.shift());
+				var to = Std.parseInt(args.shift());
+				if( fidx == null || from == null || to == null )
+					Sys.println("Usage: info dbg_oppos <fidx> <from op> <to op>");
+				else
+					for( l in dbg.getOpPositions(fidx, from, to) )
+						Sys.println("  " + l);
+			case "dbg_natregs":
+				printDebugRegs(NatRegs, Std.parseInt(args.shift()));
 			default:
 				Sys.println("Unknown info request");
 			}
@@ -428,7 +472,7 @@ class Main {
 			if( value == null )
 				Sys.println("Failed to set expression");
 			else
-				Sys.println(dbg.eval.valueStr(value) + " : " + value.t.toString());
+				Sys.println(dbg.eval.valueStr(value) + " : " + dbg.eval.valueTypeStr(value));
 		case "cd":
 			try Sys.setCwd(args.shift()) catch( e : Dynamic ) Sys.println(""+e);
 		default:

@@ -19,6 +19,12 @@ class Extension {
 		if (config.type == null) {
 			return null; // show launch.json
 		}
+		if (config.optimizeDebug == null) {
+			config.optimizeDebug = Vscode.workspace.getConfiguration("hldebug").get("optimizeDebug", false);
+		}
+		if (config.allowEval == null) {
+			config.allowEval = Vscode.workspace.getConfiguration("hldebug").get("allowEval", false);
+		}
 		return new Promise(function(resolve:DebugConfiguration->Void, reject) {
 			var vshaxe:Vshaxe = Vscode.extensions.getExtension("nadako.vshaxe").exports;
 			vshaxe.getActiveConfiguration().then(function(haxeConfig) {
@@ -28,7 +34,7 @@ class Extension {
 							config.program = file;
 						}
 						if (StringTools.endsWith(config.program, ".c")) {
-							reject('Plase use a HashLink/JIT configuration (found "${config.program}" instead).');
+							reject('Please use a HashLink/JIT configuration (found "${config.program}" instead).');
 							return;
 						}
 						config.classPaths = haxeConfig.classPaths.map(cp -> cp.path);
@@ -76,17 +82,7 @@ class Extension {
 		var config = Vscode.workspace.getConfiguration("hldebug");
 		var isVerbose = config.get("verbose", false);
 		var defaultPort = config.get("defaultPort", 6112);
-		var connectionTimeout = config.get("connectionTimeout", 2);
-
-		/*
-		// Can be used to communicate with one built-in adapter during execution. Build with -lib format -lib hscript.
-		if( HLAdapter.inst == null ) {
-			HLAdapter.DEBUG = isVerbose;
-			HLAdapter.DEFAULT_PORT = defaultPort;
-			var adapter = new HLAdapter();
-			return new vscode.DebugAdapterInlineImplementation(cast adapter);
-		}
-		*/
+		var connectionTimeout = config.get("connectionTimeout", 10);
 
 		if( executable == null )
 			Vscode.window.showErrorMessage("No executable specified. Please check your configuration.");

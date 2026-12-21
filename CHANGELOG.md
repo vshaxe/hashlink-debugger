@@ -1,3 +1,34 @@
+## 2.0.5 (December 21, 2026)
+* added hldebug.allowEval as setting, also applied on attach
+* fixed some edge cases for eval calls, breakpoints and conditional breakpoints
+* improved display for Null types, bytes and Single values
+
+## 2.0.4 (November 26, 2026)
+* fixed slow stops/exit on large programs
+* fixed map display missing brackets
+* fixed memory read failures being ignored
+
+## 2.0.3 (November 25, 2026)
+* fixed VM native errors showing as bytes instead of a string
+* reduced connection time on large programs
+* fixed ObjectMap display (hl 2.0)
+
+## 2.0.2 (November 23, 2026)
+* fixed false segfault on first-chance non-error exceptions on Windows
+* fixed step hang on false conditional breakpoint
+* fixed debug console freeze on large output
+* added support for hot reload and multiple modules (hl 2.0)
+* fixed stack overflow on very large functions
+
+## 2.0.1 (November 12, 2026)
+* fixed missing breakpoints during startup
+* added support for new types array format (hl 2.0)
+* fixed next/step crash on multi return (hl 2.0)
+* fixed variables in native registers showing wrong values (hl 2.0)
+
+## 2.0.0 (September 1, 2026)
+* added support for hashlink 2, bytecode v6
+
 ## 1.4.34 (December 12, 2025)
 
 * fixed noDebug option still attach debugger

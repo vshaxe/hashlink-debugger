@@ -1,0 +1,24 @@
+> b Test.hx:15
+Breakpoint set line 15
+> r
+Thread paused Test.hx:15 (Unit::update)
+> p half(5)
+2.5 : Float
+> p half(x)
+0.625 : Float
+> p x
+1.25 : Float
+> p y
+2.5 : Float
+> p n
+4 : Int
+> clear
+1 breakpoints removed
+> b Test.hx:17
+Breakpoint set line 17
+> r
+Thread paused Test.hx:17 (Unit::update)
+> p sum
+26.25 : Float
+> r
+Process has exit
