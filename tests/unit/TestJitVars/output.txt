@@ -1,0 +1,89 @@
+> b Test.hx:11
+Breakpoint set line 11
+> b Test.hx:19
+Breakpoint set line 19
+> b Test.hx:27
+Breakpoint set line 27
+> b Test.hx:37
+Breakpoint set line 37
+> b Test.hx:46
+Breakpoint set line 46
+> r
+Thread paused Test.hx:11 ($Test::cpuRegs)
+> p a
+10 : Int
+> p b
+3 : Int
+> p sum
+13 : Int
+> p diff
+7 : Int
+> r
+Thread paused Test.hx:19 ($Test::fpuRegs)
+> p x
+1.5 : Float
+> p y
+4 : Float
+> p mul
+6 : Float
+> p add
+5.5 : Float
+> r
+Thread paused Test.hx:27 ($Test::mixed)
+> p i
+5 : Int
+> p f
+2.5 : Float
+> p s
+"hello" : String
+> p len
+5 : Int
+> p scaled
+5 : Float
+> r
+Thread paused Test.hx:37 ($Test::spilled)
+> p v0
+100 : Int
+> p v1
+101 : Int
+> p v2
+102 : Int
+> p v3
+103 : Int
+> p v4
+104 : Int
+> p v5
+105 : Int
+> p v6
+106 : Int
+> p v7
+107 : Int
+> p v8
+108 : Int
+> p v9
+109 : Int
+> p v10
+110 : Int
+> p v11
+111 : Int
+> p v12
+112 : Int
+> p v13
+113 : Int
+> p v14
+114 : Int
+> p v15
+115 : Int
+> p v16
+116 : Int
+> p v17
+117 : Int
+> p v18
+118 : Int
+> p v19
+119 : Int
+> r
+Thread paused Test.hx:46
+> p outer
+42 : Int
+> q

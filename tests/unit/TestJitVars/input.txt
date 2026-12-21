@@ -1,0 +1,47 @@
+--ci
+test.hl
+"b Test.hx:11"
+"b Test.hx:19"
+"b Test.hx:27"
+"b Test.hx:37"
+"b Test.hx:46"
+r
+"p a"
+"p b"
+"p sum"
+"p diff"
+r
+"p x"
+"p y"
+"p mul"
+"p add"
+r
+"p i"
+"p f"
+"p s"
+"p len"
+"p scaled"
+r
+"p v0"
+"p v1"
+"p v2"
+"p v3"
+"p v4"
+"p v5"
+"p v6"
+"p v7"
+"p v8"
+"p v9"
+"p v10"
+"p v11"
+"p v12"
+"p v13"
+"p v14"
+"p v15"
+"p v16"
+"p v17"
+"p v18"
+"p v19"
+r
+"p outer"
+q
