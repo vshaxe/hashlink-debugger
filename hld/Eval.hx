@@ -195,7 +195,7 @@ class Eval {
 		if( exprSrc == null || exprSrc == "" )
 			return null;
 		var expr = try parser.parseString(exprSrc) catch( e : hscript.Expr.Error ) throw hscript.Printer.errorToString(e);
-		var addr = switch( expr ) {
+		var addr = switch( hscript.Tools.expr(expr) ) {
 		case EField(obj, f):
 			var v = evalExpr(obj);
 			readFieldAddress(v, f);
@@ -309,7 +309,7 @@ class Eval {
 	}
 
 	function evalExpr( e : hscript.Expr ) : Value {
-		switch( e ) {
+		switch( hscript.Tools.expr(e) ) {
 		case EConst(c):
 			switch( c ) {
 			case CInt(v):
@@ -351,7 +351,7 @@ class Eval {
 		case EBlock(el):
 			var v : Value = { v : VNull, t : HDyn };
 			switch(el) {
-			case [EVar(id,_,e), ETernary(EBinop("==",EIdent(id2),EIdent("null")), EIdent("null"), EField(EIdent(id3),f))] if( id == id2 && id == id3 ):
+			case [hscript.Tools.expr(_) => EVar(id,_,e), hscript.Tools.expr(_) => ETernary(hscript.Tools.expr(_) => EBinop("==",hscript.Tools.expr(_) => EIdent(id2),hscript.Tools.expr(_) => EIdent("null")), hscript.Tools.expr(_) => EIdent("null"), hscript.Tools.expr(_) => EField(hscript.Tools.expr(_) => EIdent(id3),f))] if( id == id2 && id == id3 ):
 				// Special case for e?.field
 				var ve : Value = evalExpr(e);
 				if( compare(ve, v) != 0 ) {
@@ -368,7 +368,7 @@ class Eval {
 			var path = [f];
 			var v = null;
 			while( true ) {
-				switch( e ) {
+				switch( hscript.Tools.expr(e) ) {
 				case EIdent(i):
 					path.unshift(i);
 					var noFilePath = path.copy();
