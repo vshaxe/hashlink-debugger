@@ -546,7 +546,7 @@ class CodeGraph {
 			write(d);
 		case OType(d,_), OEnumAlloc(d,_):
 			write(d);
-		case OMakeEnum(d,_,rl):
+		case OMakeEnum(d,_,rl), OStackAlloc(d,_,rl):
 			for( r in rl ) read(r);
 			write(d);
 		case OSetEnumField(a,_,b):
