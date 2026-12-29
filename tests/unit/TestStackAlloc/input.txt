@@ -1,0 +1,9 @@
+--ci
+test.hl
+"b Test.hx:36"
+r
+"info locals"
+"p p"
+"p p.sum()"
+c
+q

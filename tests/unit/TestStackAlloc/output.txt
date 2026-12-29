@@ -1,0 +1,18 @@
+> b Test.hx:36
+Breakpoint set line 36
+> r
+Thread paused Test.hx:36 ($Test::main)
+> info locals
+ n = 5 : Null<Int>
+ name = "n5" : String
+ p = Point : Point
+ e = A(5, "n5") : E
+ total = 12 : Int
+> p p
+Point : Point
+  x = 5 : Int
+  y = 2 : Int
+> p p.sum()
+7 : Int
+> c
+Process has exit
